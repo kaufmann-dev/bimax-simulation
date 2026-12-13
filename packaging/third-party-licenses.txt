@@ -4958,7 +4958,7 @@ SOFTWARE.
 MIT License
 
 Used by:
-- bimax 0.3.1 (https://github.com/kaufmann-dev/bimax-simulation)
+- bimax 0.3.2 (https://github.com/kaufmann-dev/bimax-simulation)
 - accesskit 0.25.2 (https://github.com/AccessKit/accesskit)
 - accesskit_atspi_common 0.21.2 (https://github.com/AccessKit/accesskit)
 - accesskit_consumer 0.39.3 (https://github.com/AccessKit/accesskit)
