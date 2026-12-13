@@ -1,0 +1,199 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  linux:
+    name: Linux
+    # The oldest runner, so that the packages also work with older system libraries.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install software graphics and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            desktop-file-utils file libegl1 libgl1-mesa-dri libxcursor1 libxi6 libxkbcommon-x11-0 \
+            libxml2-utils mesa-vulkan-drivers xauth xvfb
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+      - run: cargo build --locked --release --bins --examples
+      - name: Install packaging tools
+        run: |
+          cargo install cargo-packager --version 0.11.8 --locked
+          cargo install cargo-generate-rpm --version 0.21.1 --locked
+      - name: Build packages
+        run: |
+          desktop-file-validate packaging/bimax.desktop
+          xmllint --noout packaging/bimax.xml
+          # cargo-packager makes this file executable only for its owner, which appimagetool refuses.
+          # It keeps an existing copy.
+          tools=~/.cache/.cargo-packager/AppImage
+          mkdir -p "$tools"
+          curl -fsSL https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64 \
+            -o "$tools/AppRun-x86_64"
+          chmod 755 "$tools/AppRun-x86_64"
+          cargo packager --release --formats deb,appimage
+          mkdir release
+          mv dist/*.deb release/bimax-linux-amd64.deb
+          mv dist/*.AppImage release/bimax-linux-x86_64.AppImage
+          cargo generate-rpm -o release/bimax-linux-x86_64.rpm
+      - name: Launch the installed deb and the AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          target/release/examples/phantom "$RUNNER_TEMP/phantom.nii.gz" 64
+          sudo apt-get install -y ./release/bimax-linux-amd64.deb
+          bimax-cli --help >/dev/null
+          for app in bimax ./release/bimax-linux-x86_64.AppImage; do
+            status=0
+            timeout 15 xvfb-run -a "$app" "$RUNNER_TEMP/phantom.nii.gz" 2>log.txt || status=$?
+            cat log.txt
+            # 124 means that the app was still running when the time was up.
+            test "$status" = 124
+            ! grep -qE "could not start|panicked" log.txt
+          done
+      - name: Install the rpm on Fedora
+        run: |
+          podman run --rm --volume "$PWD/release:/release:ro" registry.fedoraproject.org/fedora:43 \
+            bash -ec 'dnf install -y /release/bimax-linux-x86_64.rpm; rpm -V bimax; ! ldd /usr/bin/bimax | grep "not found"; ! ldd /usr/bin/bimax-cli | grep "not found"; bimax-cli --help >/dev/null'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: release/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+      - name: Build for Apple Silicon and Intel
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --locked --release --target aarch64-apple-darwin --bins --examples
+          cargo build --locked --release --target x86_64-apple-darwin --bins
+          mkdir -p target/release
+          lipo -create -output target/release/bimax \
+            target/aarch64-apple-darwin/release/bimax target/x86_64-apple-darwin/release/bimax
+          lipo -create -output target/release/bimax-cli \
+            target/aarch64-apple-darwin/release/bimax-cli target/x86_64-apple-darwin/release/bimax-cli
+      - run: cargo install cargo-packager --version 0.11.8 --locked
+      - name: Build the disk image
+        run: |
+          cargo packager --release --formats dmg
+          mkdir release
+          mv dist/*.dmg release/bimax-macos-universal.dmg
+      - name: Launch from the disk image
+        run: |
+          target/aarch64-apple-darwin/release/examples/phantom "$RUNNER_TEMP/phantom.nii.gz" 64
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" release/bimax-macos-universal.dmg
+          app="$RUNNER_TEMP/dmg/BIMAX.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          lipo -info "$app/Contents/MacOS/bimax"
+          lipo -info "$app/Contents/MacOS/bimax-cli"
+          "$app/Contents/MacOS/bimax-cli" --help >/dev/null
+          "$app/Contents/MacOS/bimax" "$RUNNER_TEMP/phantom.nii.gz" 2>log.txt &
+          pid=$!
+          sleep 15
+          cat log.txt
+          kill "$pid"
+          ! grep -qE "could not start|panicked" log.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: release/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+      - run: cargo build --locked --release --bins --examples
+      - run: cargo install cargo-packager --version 0.11.8 --locked
+      - name: Build the installer
+        run: |
+          cargo packager --release --formats nsis
+          New-Item -ItemType Directory release | Out-Null
+          Move-Item dist/*.exe release/bimax-windows-x64-setup.exe
+      - name: Install, launch and uninstall
+        run: |
+          target/release/examples/phantom "$env:RUNNER_TEMP\phantom.nii.gz" 64
+          Start-Process release/bimax-windows-x64-setup.exe -ArgumentList "/S" -Wait
+          $folder = "$env:LOCALAPPDATA\BIMAX"
+          Get-ChildItem $folder
+          & "$folder\bimax-cli.exe" --help | Out-Null
+          $app = Start-Process "$folder\bimax.exe" -ArgumentList "$env:RUNNER_TEMP\phantom.nii.gz" `
+            -RedirectStandardError log.txt -PassThru
+          Start-Sleep 15
+          Get-Content log.txt
+          if ($app.HasExited) { throw "BIMAX exited with code $($app.ExitCode)" }
+          if (Select-String -Path log.txt -Pattern "could not start|panicked") { throw "BIMAX failed" }
+          Stop-Process $app
+          Start-Sleep 2
+          Start-Process "$folder\uninstall.exe" -ArgumentList "/S" -Wait
+          Start-Sleep 5
+          if (Test-Path "$folder\bimax.exe") { throw "The uninstaller left the app behind" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: release/*
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    if: github.ref_type == 'tag'
+    needs: [lint, linux, macos, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "BIMAX $GITHUB_REF_NAME" \
+            --notes "See the [install instructions](https://github.com/$GITHUB_REPOSITORY#install)." release/*

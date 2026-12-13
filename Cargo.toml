@@ -1,0 +1,140 @@
+[package]
+name = "bimax"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MIT OR Apache-2.0"
+description = "Explore jaw movements in 3D from a binary bone volume"
+repository = "https://github.com/kaufmann-dev/bimax-simulation"
+authors = ["David Kaufmann"]
+
+[lib]
+name = "bimax"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bimax"
+path = "src/main.rs"
+
+[[bin]]
+name = "bimax-cli"
+path = "src/bin/bimax-cli.rs"
+
+[dependencies]
+ab_glyph = "0.2.33"
+bytemuck = { version = "1.25", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
+crossbeam-channel = "0.5.15"
+directories = "6.0.0"
+eframe = { version = "0.38.0", default-features = false, features = ["accesskit", "system_fonts", "wayland", "x11", "wgpu_no_default_features"] }
+egui = { version = "0.38.0", default-features = false }
+egui-wgpu = { version = "0.38.0", default-features = false }
+flate2 = "1.1.11"
+glam = { version = "0.34", features = ["bytemuck"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+jiff = "1.1.1"
+krilla = "0.8.2"
+pollster = "0.4"
+rayon = "1.12"
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tempfile = "3.27.0"
+thiserror = "2.0"
+uuid = { version = "1.29.3", features = ["v4"] }
+wgpu = { version = "30.0", default-features = false, features = ["std", "wgsl"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { version = "30.0", default-features = false, features = ["vulkan", "gles"] }
+
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = "30.0", default-features = false, features = ["dx12", "vulkan"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "30.0", default-features = false, features = ["metal"] }
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.0", default-features = false, features = ["eframe", "wgpu"] }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[lints.rust]
+unsafe_code = "forbid"
+
+# Windows, macOS, Debian and AppImage packages: `cargo packager --release`
+[package.metadata.packager]
+product-name = "BIMAX"
+identifier = "dev.kaufmann.bimax"
+publisher = "David Kaufmann"
+category = "Medical"
+copyright = "David Kaufmann"
+icons = ["assets/icon.png", "assets/icon.ico", "assets/icon.icns"]
+out-dir = "dist"
+binaries = [
+    { path = "bimax", main = true },
+    { path = "bimax-cli", main = false },
+]
+resources = [
+    { src = "packaging/third-party-licenses.txt", target = "third-party-licenses.txt" },
+    { src = "assets/fonts/Inter-OFL.txt", target = "Inter-OFL.txt" },
+    { src = "assets/fonts/JetBrainsMono-OFL.txt", target = "JetBrainsMono-OFL.txt" },
+]
+
+[[package.metadata.packager.file-associations]]
+ext = ["bimax"]
+name = "BIMAX Project"
+description = "BIMAX jaw simulation project"
+role = "Editor"
+mime-type = "application/x-bimax"
+
+[package.metadata.packager.macos]
+signing-identity = "-"
+minimum-system-version = "11.0"
+
+[package.metadata.packager.deb]
+section = "graphics"
+desktop-template = "packaging/bimax.desktop"
+depends = [
+    "libc6", "libgcc-s1", "libegl1", "libvulkan1", "libwayland-client0", "libx11-6", "libx11-xcb1",
+    "libxcursor1", "libxi6", "libxkbcommon0", "libxkbcommon-x11-0",
+]
+
+[package.metadata.packager.appimage]
+libs = ["libxkbcommon-x11.so.0", "libxkbcommon.so.0"]
+
+# Fedora and RHEL package: `cargo generate-rpm`
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/bimax", dest = "/usr/bin/bimax", mode = "755" },
+    { source = "target/release/bimax-cli", dest = "/usr/bin/bimax-cli", mode = "755" },
+    { source = "packaging/bimax.desktop", dest = "/usr/share/applications/bimax.desktop", mode = "644" },
+    { source = "packaging/bimax.xml", dest = "/usr/share/mime/packages/bimax.xml", mode = "644" },
+    { source = "assets/icon.png", dest = "/usr/share/icons/hicolor/512x512/apps/bimax.png", mode = "644" },
+    { source = "packaging/third-party-licenses.txt", dest = "/usr/share/doc/bimax/third-party-licenses.txt", mode = "644", doc = true },
+    { source = "assets/fonts/*-OFL.txt", dest = "/usr/share/doc/bimax/", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+libwayland-client = "*"
+libX11 = "*"
+libX11-xcb = "*"
+libXcursor = "*"
+libXi = "*"
+libxkbcommon = "*"
+libxkbcommon-x11 = "*"
+libglvnd-egl = "*"
+vulkan-loader = "*"

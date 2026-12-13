@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-bimax">
+    <comment>BIMAX jaw simulation project</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.bimax"/>
+    <generic-icon name="bimax"/>
+  </mime-type>
+</mime-info>

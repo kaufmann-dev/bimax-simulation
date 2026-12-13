@@ -1,2 +1,0 @@
-"""BIMAX binary-volume simulation."""
-

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=BIMAX
+Comment=Explore jaw movements in 3D from a binary bone volume
+Exec=bimax %f
+Icon=bimax
+Categories=Science;MedicalSoftware;
+MimeType=application/x-bimax;
+Terminal=false
+StartupWMClass=bimax
