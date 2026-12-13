@@ -111,6 +111,10 @@ jobs:
             target/aarch64-apple-darwin/release/bimax target/x86_64-apple-darwin/release/bimax
           lipo -create -output target/release/bimax-cli \
             target/aarch64-apple-darwin/release/bimax-cli target/x86_64-apple-darwin/release/bimax-cli
+          # lipo produces unsigned universal binaries; pre-sign both so codesign accepts
+          # sibling executables in Contents/MacOS/ regardless of cargo-packager's walk order.
+          codesign --force -s - --options runtime target/release/bimax
+          codesign --force -s - --options runtime target/release/bimax-cli
       - run: cargo install cargo-packager --version 0.11.8 --locked
       - name: Build the disk image
         run: |
