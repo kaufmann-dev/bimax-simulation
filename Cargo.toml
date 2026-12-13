@@ -94,24 +94,21 @@ resources = [
     { src = "assets/fonts/JetBrainsMono-OFL.txt", target = "JetBrainsMono-OFL.txt" },
 ]
 
-[[package.metadata.packager.file-associations]]
-ext = ["bimax"]
-name = "BIMAX Project"
-description = "BIMAX jaw simulation project"
-role = "Editor"
-mime-type = "application/x-bimax"
-
 [package.metadata.packager.macos]
 signing-identity = "-"
 minimum-system-version = "11.0"
 
 [package.metadata.packager.deb]
+package-name = "bimax"
 section = "graphics"
 desktop-template = "packaging/bimax.desktop"
 depends = [
     "libc6", "libgcc-s1", "libegl1", "libvulkan1", "libwayland-client0", "libx11-6", "libx11-xcb1",
-    "libxcursor1", "libxi6", "libxkbcommon0", "libxkbcommon-x11-0",
+    "libxcursor1", "libxi6", "libxkbcommon0", "libxkbcommon-x11-0", "libxrandr2",
 ]
+
+[package.metadata.packager.deb.files]
+"packaging/bimax.xml" = "/usr/share/mime/packages/bimax.xml"
 
 [package.metadata.packager.appimage]
 libs = ["libxkbcommon-x11.so.0", "libxkbcommon.so.0"]
@@ -134,7 +131,9 @@ libX11 = "*"
 libX11-xcb = "*"
 libXcursor = "*"
 libXi = "*"
+libXrandr = "*"
 libxkbcommon = "*"
 libxkbcommon-x11 = "*"
 libglvnd-egl = "*"
+libglvnd-gles = "*"
 vulkan-loader = "*"

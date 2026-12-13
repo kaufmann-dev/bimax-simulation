@@ -44,7 +44,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
             desktop-file-utils file libegl1 libgl1-mesa-dri libxcursor1 libxi6 libxkbcommon-x11-0 \
-            libxml2-utils mesa-vulkan-drivers xauth xvfb
+            libxrandr2 libxml2-utils mesa-vulkan-drivers xauth xvfb
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
       - run: cargo build --locked --release --bins --examples

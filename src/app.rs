@@ -42,6 +42,21 @@ use crate::{
 const SCENE_CACHE_BYTES: usize = 768 * 1024 * 1024;
 const REMESH_DEBOUNCE: Duration = Duration::from_millis(1200);
 
+#[cfg(target_os = "macos")]
+const CMD_KEY: &str = "Cmd";
+#[cfg(not(target_os = "macos"))]
+const CMD_KEY: &str = "Ctrl";
+
+enum DialogPurpose {
+    LoadFile,
+    SaveProject,
+    ExportImagesFolder,
+    ExportLabelmapsFolder,
+    ExportAlignersSource,
+    ExportAlignersDest { source: PathBuf },
+    ExportReport { case: CaseInfo },
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     Orient,
@@ -200,6 +215,8 @@ pub struct BimaxApp {
     measurement_kind_draft: MeasurementKind,
     measurement_roles_draft: [String; 4],
 
+    egui_ctx: Context,
+    file_dialog: Option<(DialogPurpose, crossbeam_channel::Receiver<Option<PathBuf>>)>,
     pick_mode: Option<PickMode>,
     last_point_lps: Option<DVec3>,
     modal: Option<Modal>,
@@ -259,6 +276,8 @@ impl BimaxApp {
             measurement_name_draft: String::new(),
             measurement_kind_draft: MeasurementKind::Midline,
             measurement_roles_draft: Default::default(),
+            egui_ctx: cc.egui_ctx.clone(),
+            file_dialog: None,
             pick_mode: None,
             last_point_lps: None,
             modal: None,
@@ -283,7 +302,138 @@ impl BimaxApp {
     }
 
     pub fn is_busy(&self) -> bool {
-        self.jobs.is_busy()
+        self.jobs.is_busy() || self.file_dialog.is_some()
+    }
+
+    fn spawn_file_dialog(
+        &mut self,
+        purpose: DialogPurpose,
+        future: impl std::future::Future<Output = Option<rfd::FileHandle>> + Send + 'static,
+    ) {
+        if self.file_dialog.is_some() {
+            return;
+        }
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        let ctx = self.egui_ctx.clone();
+        std::thread::spawn(move || {
+            let path = pollster::block_on(future).map(|handle| handle.path().to_path_buf());
+            let _ = tx.send(path);
+            ctx.request_repaint();
+        });
+        self.file_dialog = Some((purpose, rx));
+    }
+
+    fn poll_file_dialog(&mut self) {
+        let received = match self.file_dialog.as_ref() {
+            Some((_, rx)) => match rx.try_recv() {
+                Ok(path) => Some(path),
+                Err(crossbeam_channel::TryRecvError::Empty) => return,
+                Err(crossbeam_channel::TryRecvError::Disconnected) => Some(None),
+            },
+            None => return,
+        };
+        let (purpose, _) = self.file_dialog.take().expect("dialog checked above");
+        let path = received.flatten();
+        match purpose {
+            DialogPurpose::LoadFile => {
+                if let Some(path) = path {
+                    self.load_path(path);
+                }
+            }
+            DialogPurpose::SaveProject => {
+                if let Some(path) = path {
+                    self.save_to_path(path);
+                } else {
+                    self.after_save_close = false;
+                }
+            }
+            DialogPurpose::ExportImagesFolder => {
+                if let Some(parent) = path {
+                    self.modal = Some(Modal::ExportFolder {
+                        kind: ExportFolderKind::Images,
+                        parent,
+                        name: "bimax-images".into(),
+                    });
+                }
+            }
+            DialogPurpose::ExportLabelmapsFolder => {
+                if let Some(parent) = path {
+                    self.modal = Some(Modal::ExportFolder {
+                        kind: ExportFolderKind::Labelmaps,
+                        parent,
+                        name: "bimax-labelmaps".into(),
+                    });
+                }
+            }
+            DialogPurpose::ExportAlignersSource => {
+                if let Some(source) = path {
+                    let future = rfd::AsyncFileDialog::new()
+                        .set_title("Export aligner movements")
+                        .set_file_name("movements.toml")
+                        .add_filter("TOML", &["toml"])
+                        .save_file();
+                    self.spawn_file_dialog(DialogPurpose::ExportAlignersDest { source }, future);
+                }
+            }
+            DialogPurpose::ExportAlignersDest { source } => {
+                if let Some(mut dest) = path {
+                    if !dest
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| e.eq_ignore_ascii_case("toml"))
+                    {
+                        let mut s = dest.into_os_string();
+                        s.push(".toml");
+                        dest = PathBuf::from(s);
+                    }
+                    if let Some(doc) = self.doc.as_mut() {
+                        match export_aligner_movements(doc, &source, &dest) {
+                            Ok(exported) => {
+                                self.status =
+                                    format!("Aligner movements exported: {}", exported.display());
+                            }
+                            Err(err) => self.show_error(err.to_string()),
+                        }
+                    }
+                }
+            }
+            DialogPurpose::ExportReport { case } => {
+                if let Some(mut out_path) = path {
+                    if !out_path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+                    {
+                        let mut s = out_path.into_os_string();
+                        s.push(".pdf");
+                        out_path = PathBuf::from(s);
+                    }
+                    if let (Some(doc), Some(meshes)) =
+                        (self.doc.clone(), self.loaded_fragment_meshes.clone())
+                    {
+                        let rev = doc.revision;
+                        let hidden = self.views.hidden_labels();
+                        self.submit_job(
+                            JobRequest::ExportReport {
+                                doc,
+                                meshes,
+                                hidden,
+                                out_path,
+                                project_path: self.project_path.clone(),
+                                dirty: self.dirty,
+                                patient: case.patient.trim().into(),
+                                birth_date: case.birth_date.trim().into(),
+                                case_id: case.case_id.trim().into(),
+                                surgeon: case.surgeon.trim().into(),
+                                notes: case.notes.trim().into(),
+                            },
+                            Some(rev),
+                            "Rendering pre-op and planned views for the report…",
+                        );
+                    }
+                }
+            }
+        }
     }
 
     pub fn load_path(&mut self, path: PathBuf) {
@@ -354,52 +504,54 @@ impl BimaxApp {
     fn execute_pending_action(&mut self, action: PendingAction) {
         match action {
             PendingAction::ImportDialog => {
-                if let Some(path) = rfd::FileDialog::new()
+                let future = rfd::AsyncFileDialog::new()
                     .set_title("Import binary bone volume")
                     .add_filter("Binary NIfTI", &["nii", "gz"])
-                    .pick_file()
-                {
-                    self.load_path(path);
-                }
+                    .pick_file();
+                self.spawn_file_dialog(DialogPurpose::LoadFile, future);
             }
             PendingAction::OpenDialog => {
-                if let Some(path) = rfd::FileDialog::new()
+                let future = rfd::AsyncFileDialog::new()
                     .set_title("Open BIMAX project")
                     .add_filter("BIMAX project", &["bimax"])
-                    .pick_file()
-                {
-                    self.load_path(path);
-                }
+                    .pick_file();
+                self.spawn_file_dialog(DialogPurpose::LoadFile, future);
             }
             PendingAction::LoadPath(path) => self.load_path(path),
         }
     }
 
     fn trigger_save(&mut self, save_as: bool) {
-        if self.jobs.is_busy() {
+        if self.is_busy() {
             return;
         }
         self.finish_motion_edit();
-        let Some(doc) = self.doc.clone() else {
+        if self.doc.is_none() {
             return;
-        };
-        let path = if !save_as && let Some(existing) = &self.project_path {
-            Some(existing.clone())
-        } else {
-            let default_name = self
-                .project_path
-                .as_ref()
-                .and_then(|p| p.file_name())
-                .and_then(|n| n.to_str())
-                .unwrap_or("simulation.bimax");
-            rfd::FileDialog::new()
-                .set_title("Save BIMAX project")
-                .set_file_name(default_name)
-                .add_filter("BIMAX project", &["bimax"])
-                .save_file()
-        };
-        let Some(mut path) = path else {
-            self.after_save_close = false;
+        }
+        if !save_as && let Some(existing) = self.project_path.clone() {
+            self.save_to_path(existing);
+            return;
+        }
+        let default_name = self
+            .project_path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .unwrap_or("simulation.bimax");
+        let future = rfd::AsyncFileDialog::new()
+            .set_title("Save BIMAX project")
+            .set_file_name(default_name)
+            .add_filter("BIMAX project", &["bimax"])
+            .save_file();
+        self.spawn_file_dialog(DialogPurpose::SaveProject, future);
+    }
+
+    fn save_to_path(&mut self, mut path: PathBuf) {
+        if self.jobs.is_busy() {
+            return;
+        }
+        let Some(doc) = self.doc.clone() else {
             return;
         };
         if !path
@@ -1880,7 +2032,7 @@ impl BimaxApp {
         }
         let wants_kb = ctx.egui_wants_keyboard_input();
         let has_doc = self.doc.is_some();
-        let busy = self.jobs.is_busy();
+        let busy = self.is_busy();
 
         ctx.input_mut(|i| {
             if !busy && i.consume_key(Modifiers::COMMAND, Key::I) {
@@ -1929,7 +2081,7 @@ impl BimaxApp {
 
     fn show_toolbar(&mut self, ui: &mut Ui) {
         let has_doc = self.doc.is_some();
-        let busy = self.jobs.is_busy();
+        let busy = self.is_busy();
 
         Panel::top("toolbar")
             .frame(
@@ -1943,28 +2095,28 @@ impl BimaxApp {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     if ui
                         .add_enabled(!busy, egui::Button::new("Import volume"))
-                        .on_hover_text("Import binary NIfTI volume (Ctrl+I)")
+                        .on_hover_text(format!("Import binary NIfTI volume ({CMD_KEY}+I)"))
                         .clicked()
                     {
                         self.request_open_or_import(PendingAction::ImportDialog);
                     }
                     if ui
                         .add_enabled(!busy, egui::Button::new("Open project"))
-                        .on_hover_text("Open .bimax project (Ctrl+O)")
+                        .on_hover_text(format!("Open .bimax project ({CMD_KEY}+O)"))
                         .clicked()
                     {
                         self.request_open_or_import(PendingAction::OpenDialog);
                     }
                     if ui
                         .add_enabled(has_doc && !busy, egui::Button::new("Save"))
-                        .on_hover_text("Save project (Ctrl+S)")
+                        .on_hover_text(format!("Save project ({CMD_KEY}+S)"))
                         .clicked()
                     {
                         self.trigger_save(false);
                     }
                     if ui
                         .add_enabled(has_doc && !busy, egui::Button::new("Save as"))
-                        .on_hover_text("Save project to a new file (Ctrl+Shift+S)")
+                        .on_hover_text(format!("Save project to a new file ({CMD_KEY}+Shift+S)"))
                         .clicked()
                     {
                         self.trigger_save(true);
@@ -1975,7 +2127,7 @@ impl BimaxApp {
                             has_doc && !busy && self.history.can_undo(),
                             egui::Button::new("Undo"),
                         )
-                        .on_hover_text("Undo (Ctrl+Z)")
+                        .on_hover_text(format!("Undo ({CMD_KEY}+Z)"))
                         .clicked()
                     {
                         self.undo_or_redo(false);
@@ -1985,7 +2137,7 @@ impl BimaxApp {
                             has_doc && !busy && self.history.can_redo(),
                             egui::Button::new("Redo"),
                         )
-                        .on_hover_text("Redo (Ctrl+Shift+Z)")
+                        .on_hover_text(format!("Redo ({CMD_KEY}+Shift+Z)"))
                         .clicked()
                     {
                         self.undo_or_redo(true);
@@ -3197,16 +3349,12 @@ impl BimaxApp {
             if full_button(ui, "Save project…", self.doc.is_some()).clicked() {
                 self.trigger_save(false);
             }
-            if full_button(ui, "Export scenario images…", can_export).clicked()
-                && let Some(parent) = rfd::FileDialog::new()
-                    .set_title("Choose parent folder for scenario images")
-                    .pick_folder()
+            if full_button(ui, "Export scenario images…", can_export && !self.is_busy()).clicked()
             {
-                self.modal = Some(Modal::ExportFolder {
-                    kind: ExportFolderKind::Images,
-                    parent,
-                    name: "bimax-images".into(),
-                });
+                let future = rfd::AsyncFileDialog::new()
+                    .set_title("Choose parent folder for scenario images")
+                    .pick_folder();
+                self.spawn_file_dialog(DialogPurpose::ExportImagesFolder, future);
             }
             if full_button(ui, "Export scenario report (PDF)…", can_export && accepted).clicked()
             {
@@ -3214,16 +3362,17 @@ impl BimaxApp {
                     case: CaseInfo::default(),
                 });
             }
-            if full_button(ui, "Export fragment labelmaps…", can_export).clicked()
-                && let Some(parent) = rfd::FileDialog::new()
-                    .set_title("Choose parent folder for labelmap export")
-                    .pick_folder()
+            if full_button(
+                ui,
+                "Export fragment labelmaps…",
+                can_export && !self.is_busy(),
+            )
+            .clicked()
             {
-                self.modal = Some(Modal::ExportFolder {
-                    kind: ExportFolderKind::Labelmaps,
-                    parent,
-                    name: "bimax-labelmaps".into(),
-                });
+                let future = rfd::AsyncFileDialog::new()
+                    .set_title("Choose parent folder for labelmap export")
+                    .pick_folder();
+                self.spawn_file_dialog(DialogPurpose::ExportLabelmapsFolder, future);
             }
             if full_button(ui, "Export aligner movements…", can_export && accepted).clicked() {
                 self.trigger_export_aligners();
@@ -3749,6 +3898,9 @@ impl BimaxApp {
     }
 
     fn trigger_export_aligners(&mut self) {
+        if self.is_busy() {
+            return;
+        }
         let Some(doc) = self.doc.as_mut() else {
             return;
         };
@@ -3758,36 +3910,11 @@ impl BimaxApp {
             );
             return;
         }
-        let Some(source) = rfd::FileDialog::new()
+        let future = rfd::AsyncFileDialog::new()
             .set_title("Choose the aligners landmarks.json (out/surgery/)")
             .add_filter("Aligners landmarks", &["json"])
-            .pick_file()
-        else {
-            return;
-        };
-        let Some(mut dest) = rfd::FileDialog::new()
-            .set_title("Export aligner movements")
-            .set_file_name("movements.toml")
-            .add_filter("TOML", &["toml"])
-            .save_file()
-        else {
-            return;
-        };
-        if !dest
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("toml"))
-        {
-            let mut s = dest.into_os_string();
-            s.push(".toml");
-            dest = PathBuf::from(s);
-        }
-        match export_aligner_movements(doc, &source, &dest) {
-            Ok(exported) => {
-                self.status = format!("Aligner movements exported: {}", exported.display());
-            }
-            Err(err) => self.show_error(err.to_string()),
-        }
+            .pick_file();
+        self.spawn_file_dialog(DialogPurpose::ExportAlignersSource, future);
     }
 
     fn show_modals(&mut self, ctx: &Context) {
@@ -4046,44 +4173,15 @@ impl BimaxApp {
                     let case_clone = case.clone();
                     if let Some(doc) = &self.doc {
                         let default_name = format!("{}-report.pdf", doc.active_scenario);
-                        if let Some(mut out_path) = rfd::FileDialog::new()
+                        let future = rfd::AsyncFileDialog::new()
                             .set_title("Export scenario report")
                             .set_file_name(&default_name)
                             .add_filter("PDF", &["pdf"])
-                            .save_file()
-                        {
-                            if !out_path
-                                .extension()
-                                .and_then(|e| e.to_str())
-                                .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
-                            {
-                                let mut s = out_path.into_os_string();
-                                s.push(".pdf");
-                                out_path = PathBuf::from(s);
-                            }
-                            if let Some(meshes) = self.loaded_fragment_meshes.clone() {
-                                let rev = doc.revision;
-                                let clone = doc.clone();
-                                let hidden = self.views.hidden_labels();
-                                self.submit_job(
-                                    JobRequest::ExportReport {
-                                        doc: clone,
-                                        meshes,
-                                        hidden,
-                                        out_path,
-                                        project_path: self.project_path.clone(),
-                                        dirty: self.dirty,
-                                        patient: case_clone.patient.trim().into(),
-                                        birth_date: case_clone.birth_date.trim().into(),
-                                        case_id: case_clone.case_id.trim().into(),
-                                        surgeon: case_clone.surgeon.trim().into(),
-                                        notes: case_clone.notes.trim().into(),
-                                    },
-                                    Some(rev),
-                                    "Rendering pre-op and planned views for the report…",
-                                );
-                            }
-                        }
+                            .save_file();
+                        self.spawn_file_dialog(
+                            DialogPurpose::ExportReport { case: case_clone },
+                            future,
+                        );
                     }
                 }
             }
@@ -4122,6 +4220,7 @@ impl eframe::App for BimaxApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll_jobs(&ctx);
+        self.poll_file_dialog();
 
         // Handle close confirmation gracefully
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
@@ -4157,7 +4256,7 @@ impl eframe::App for BimaxApp {
         self.handle_view_events(events);
         self.show_modals(&ctx);
 
-        if self.jobs.is_busy() || self.remesh_deadline.is_some() {
+        if self.is_busy() || self.remesh_deadline.is_some() {
             ctx.request_repaint_after(Duration::from_millis(50));
         }
     }
