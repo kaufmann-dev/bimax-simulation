@@ -20,7 +20,7 @@ use crate::{
         VoxelRoi, default_cuts, fragment_transforms, required_fragment_labels,
         validate_fragment_preview,
     },
-    error::{BimaxError, Result},
+    error::{JawShiftError, Result},
     geometry::{frame_from_euler_deg, frame_to_euler_deg},
     history::{Edit, History, MetadataState, SparsePatch, VolumeField},
     jobs::{JobOutput, JobRequest, JobRunner},
@@ -161,7 +161,7 @@ impl CachedSceneEntry {
     }
 }
 
-pub struct BimaxApp {
+pub struct JawShiftApp {
     pub doc: Option<Document>,
     pub stage: Stage,
     pub dirty: bool,
@@ -225,7 +225,7 @@ pub struct BimaxApp {
     allow_close: bool,
 }
 
-impl BimaxApp {
+impl JawShiftApp {
     pub fn new(cc: &eframe::CreationContext<'_>, initial_path: Option<PathBuf>) -> Self {
         theme::apply(&cc.egui_ctx);
         let ctx_wake = cc.egui_ctx.clone();
@@ -352,7 +352,7 @@ impl BimaxApp {
                     self.modal = Some(Modal::ExportFolder {
                         kind: ExportFolderKind::Images,
                         parent,
-                        name: "bimax-images".into(),
+                        name: "jawshift-images".into(),
                     });
                 }
             }
@@ -361,7 +361,7 @@ impl BimaxApp {
                     self.modal = Some(Modal::ExportFolder {
                         kind: ExportFolderKind::Labelmaps,
                         parent,
-                        name: "bimax-labelmaps".into(),
+                        name: "jawshift-labelmaps".into(),
                     });
                 }
             }
@@ -437,11 +437,11 @@ impl BimaxApp {
     }
 
     pub fn load_path(&mut self, path: PathBuf) {
-        let is_bimax = path
+        let is_jawshift = path
             .extension()
             .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("bimax"));
-        let req = if is_bimax {
+            .is_some_and(|e| e.eq_ignore_ascii_case("jawshift"));
+        let req = if is_jawshift {
             JobRequest::OpenProject { path }
         } else {
             JobRequest::ImportVolume { path }
@@ -465,7 +465,7 @@ impl BimaxApp {
         self.after_save_close = false;
         self.status = body.clone();
         self.modal = Some(Modal::Notice {
-            title: "BIMAX".into(),
+            title: "JawShift".into(),
             body,
             is_error: true,
         });
@@ -483,9 +483,9 @@ impl BimaxApp {
 
     fn update_window_title(&self, ctx: &Context) {
         let title = match &self.doc {
-            Some(doc) if self.dirty => format!("BIMAX — {} *", doc.source_name),
-            Some(doc) => format!("BIMAX — {}", doc.source_name),
-            None => "BIMAX".into(),
+            Some(doc) if self.dirty => format!("JawShift — {} *", doc.source_name),
+            Some(doc) => format!("JawShift — {}", doc.source_name),
+            None => "JawShift".into(),
         };
         ctx.send_viewport_cmd(ViewportCommand::Title(title));
     }
@@ -512,8 +512,8 @@ impl BimaxApp {
             }
             PendingAction::OpenDialog => {
                 let future = rfd::AsyncFileDialog::new()
-                    .set_title("Open BIMAX project")
-                    .add_filter("BIMAX project", &["bimax"])
+                    .set_title("Open JawShift project")
+                    .add_filter("JawShift project", &["jawshift"])
                     .pick_file();
                 self.spawn_file_dialog(DialogPurpose::LoadFile, future);
             }
@@ -538,11 +538,11 @@ impl BimaxApp {
             .as_ref()
             .and_then(|p| p.file_name())
             .and_then(|n| n.to_str())
-            .unwrap_or("simulation.bimax");
+            .unwrap_or("simulation.jawshift");
         let future = rfd::AsyncFileDialog::new()
-            .set_title("Save BIMAX project")
+            .set_title("Save JawShift project")
             .set_file_name(default_name)
-            .add_filter("BIMAX project", &["bimax"])
+            .add_filter("JawShift project", &["jawshift"])
             .save_file();
         self.spawn_file_dialog(DialogPurpose::SaveProject, future);
     }
@@ -557,10 +557,10 @@ impl BimaxApp {
         if !path
             .extension()
             .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("bimax"))
+            .is_some_and(|e| e.eq_ignore_ascii_case("jawshift"))
         {
             let mut s = path.into_os_string();
-            s.push(".bimax");
+            s.push(".jawshift");
             path = PathBuf::from(s);
         }
         let expected_version = if self.project_path.as_ref() == Some(&path) {
@@ -1809,7 +1809,7 @@ impl BimaxApp {
         if let Some((job_rev, result)) = finished {
             self.job_progress = None;
             match result {
-                Err(BimaxError::Cancelled) => {
+                Err(JawShiftError::Cancelled) => {
                     self.after_save_close = false;
                     self.status = "Computation cancelled.".into();
                     if self.close_after_cancel {
@@ -2102,7 +2102,7 @@ impl BimaxApp {
                     }
                     if ui
                         .add_enabled(!busy, egui::Button::new("Open project"))
-                        .on_hover_text(format!("Open .bimax project ({CMD_KEY}+O)"))
+                        .on_hover_text(format!("Open .jawshift project ({CMD_KEY}+O)"))
                         .clicked()
                     {
                         self.request_open_or_import(PendingAction::OpenDialog);
@@ -2378,7 +2378,7 @@ impl BimaxApp {
 
     fn show_orient_tab(&mut self, ui: &mut Ui) {
         let has_doc = self.doc.is_some();
-        ui.label(RichText::new("BIMAX").size(20.0).strong());
+        ui.label(RichText::new("JawShift").size(20.0).strong());
         note(
             ui,
             "Explore bone movement using an unsegmented binary bone volume.",
@@ -2387,7 +2387,7 @@ impl BimaxApp {
         if full_button(ui, "Import binary NIfTI…", true).clicked() {
             self.request_open_or_import(PendingAction::ImportDialog);
         }
-        if full_button(ui, "Open BIMAX project…", true).clicked() {
+        if full_button(ui, "Open JawShift project…", true).clicked() {
             self.request_open_or_import(PendingAction::OpenDialog);
         }
 
@@ -4216,7 +4216,7 @@ impl BimaxApp {
     }
 }
 
-impl eframe::App for BimaxApp {
+impl eframe::App for JawShiftApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll_jobs(&ctx);

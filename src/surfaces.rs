@@ -9,7 +9,7 @@ use glam::{DMat3, DVec3, Vec3};
 use rayon::prelude::*;
 
 use crate::{
-    error::{BimaxError, CancellationToken, Progress, Result, report},
+    error::{CancellationToken, JawShiftError, Progress, Result, report},
     geometry::Geometry,
 };
 
@@ -35,7 +35,7 @@ impl Mesh {
             || self.faces.is_empty()
             || self.normals.len() != self.vertices.len()
         {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Mesh arrays are empty or mismatched.",
             ));
         }
@@ -45,7 +45,7 @@ impl Mesh {
             .chain(self.normals.iter())
             .all(|v| v[0].is_finite() && v[1].is_finite() && v[2].is_finite())
         {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Mesh contains nonfinite vertex or normal values.",
             ));
         }
@@ -55,7 +55,7 @@ impl Mesh {
             .iter()
             .any(|f| f[0] >= n || f[1] >= n || f[2] >= n)
         {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Mesh face indices exceed vertex count.",
             ));
         }
@@ -83,7 +83,7 @@ pub fn make_surfaces(
 ) -> Result<BTreeMap<u8, Mesh>> {
     let expected = geometry.voxel_count();
     if labels.len() != expected {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Surface label shape does not match the volume geometry.",
         ));
     }

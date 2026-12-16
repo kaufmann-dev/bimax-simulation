@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=BIMAX
+Name=JawShift
 Comment=Explore jaw movements in 3D from a binary bone volume
-Exec=bimax %f
-Icon=bimax
+Exec=jawshift %f
+Icon=jawshift
 Categories=Science;MedicalSoftware;
-MimeType=application/x-bimax;
+MimeType=application/x-jawshift;
 Terminal=false
-StartupWMClass=bimax
+StartupWMClass=jawshift

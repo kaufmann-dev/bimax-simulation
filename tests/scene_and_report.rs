@@ -7,7 +7,7 @@ use std::{
     fs,
 };
 
-use bimax::{
+use jawshift::{
     commands::{Command, MovementUpdate, execute},
     error::CancellationToken,
     model::{CutId, MotionTarget},
@@ -16,7 +16,7 @@ use bimax::{
     scene::{EXPORT_VIEWS, Scene, contact_sheet},
 };
 
-fn build_accepted_scene() -> (bimax::model::Document, Scene) {
+fn build_accepted_scene() -> (jawshift::model::Document, Scene) {
     let mut doc = common::make_document();
     execute(
         &mut doc,

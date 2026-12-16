@@ -2,7 +2,8 @@
 
 mod common;
 
-use bimax::{
+use glam::DVec3;
+use jawshift::{
     engine::{
         VoxelRoi, build_fragments, component_indices, fragment_labels_at_points,
         fragment_transforms, load_volume, motion_matrix, separate,
@@ -12,7 +13,6 @@ use bimax::{
     model::{CutId, Motion, MotionTarget, ProximalId},
     nifti::write_u8_nifti_gz,
 };
-use glam::DVec3;
 use tempfile::TempDir;
 
 #[test]
@@ -93,7 +93,7 @@ fn seeded_watershed_separates_bridge_and_respects_barriers_and_roi() {
     // Unseeded isolated island
     source[geom.flat_index(8, 8, 18)] = 1;
 
-    let mut doc = bimax::model::Document::new(
+    let mut doc = jawshift::model::Document::new(
         geom.clone(),
         source.clone(),
         source.clone(),

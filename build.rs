@@ -4,13 +4,13 @@ fn main() {
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/icon.ico")
-            .set("ProductName", "BIMAX")
+            .set("ProductName", "JawShift")
             .set(
                 "FileDescription",
                 "Explore jaw movements in 3D from a binary bone volume",
             )
-            .set("OriginalFilename", "bimax.exe")
-            .set("InternalName", "bimax")
+            .set("OriginalFilename", "jawshift.exe")
+            .set("InternalName", "jawshift")
             .set("LegalCopyright", "Copyright David Kaufmann");
         res.compile()
             .expect("failed to compile Windows icon and version resources");

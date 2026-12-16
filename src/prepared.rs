@@ -18,7 +18,7 @@ use crate::{
     engine::{
         CUT_SLAB_VOXELS, CompiledCut, anatomy_to_base_fragment, assert_partition, check_memory,
     },
-    error::{BimaxError, CancellationToken, Progress, Result, report},
+    error::{CancellationToken, JawShiftError, Progress, Result, report},
     geometry::Geometry,
     model::{ArtifactKind, ArtifactRef, CutId, CutKind, Document, hex_encode, is_valid_sha256_hex},
     surface_cache::{
@@ -29,7 +29,7 @@ use crate::{
 };
 
 pub const MAX_ARTIFACT_BYTES: u64 = 1024 * 1024 * 1024;
-const MAGIC: &[u8; 5] = b"BMXA\x01";
+const MAGIC: &[u8; 5] = b"JAWA\x01";
 
 #[derive(Clone, Debug)]
 pub struct PreparedGeometry {
@@ -93,7 +93,7 @@ pub fn prepared_dir() -> Result<PathBuf> {
 
 pub fn artifact_path(key: &str) -> Result<PathBuf> {
     if !is_valid_sha256_hex(key) {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Invalid prepared geometry identity.",
         ));
     }
@@ -116,7 +116,7 @@ pub fn file_digest(path: &Path) -> Result<String> {
 
 fn read_u32(buf: &[u8], pos: &mut usize) -> Result<u32> {
     if *pos + 4 > buf.len() {
-        return Err(BimaxError::validation("Prepared geometry is truncated."));
+        return Err(JawShiftError::validation("Prepared geometry is truncated."));
     }
     let val = u32::from_le_bytes(buf[*pos..*pos + 4].try_into().unwrap());
     *pos += 4;
@@ -132,7 +132,7 @@ fn write_artifact(
     let path = artifact_path(key)?;
     let parent = path
         .parent()
-        .ok_or_else(|| BimaxError::validation("Invalid artifact cache path."))?;
+        .ok_or_else(|| JawShiftError::validation("Invalid artifact cache path."))?;
     let mut raw = Vec::new();
     raw.extend_from_slice(MAGIC);
     raw.push(kind_tag(kind));
@@ -176,7 +176,7 @@ fn write_artifact(
         }
     }
     if raw.len() as u64 > MAX_ARTIFACT_BYTES - 1024 * 1024 {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Prepared geometry exceeds the 1 GiB artifact limit; crop the input volume.",
         ));
     }
@@ -190,12 +190,12 @@ fn write_artifact(
     }
     tmp.as_file().sync_all()?;
     if tmp.as_file().metadata()?.len() > MAX_ARTIFACT_BYTES {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Prepared geometry exceeds the 1 GiB artifact limit.",
         ));
     }
     let digest = file_digest(tmp.path())?;
-    tmp.persist(&path).map_err(|e| BimaxError::Io(e.error))?;
+    tmp.persist(&path).map_err(|e| JawShiftError::Io(e.error))?;
     doc.artifacts.insert(
         key.to_string(),
         ArtifactRef {
@@ -215,15 +215,15 @@ pub fn read_artifact_verified(art: &ArtifactRef, expected_kind: ArtifactKind) ->
 fn read_artifact(art: &ArtifactRef, expected_kind: ArtifactKind) -> Result<ArtifactPayload> {
     let path = Path::new(&art.path);
     let meta = fs::symlink_metadata(path).map_err(|_| {
-        BimaxError::validation("Prepared geometry is missing or has the wrong type.")
+        JawShiftError::validation("Prepared geometry is missing or has the wrong type.")
     })?;
     if art.kind != expected_kind || meta.file_type().is_symlink() || !meta.is_file() {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Prepared geometry is missing or has the wrong type.",
         ));
     }
     if meta.len() > MAX_ARTIFACT_BYTES || file_digest(path)? != art.digest {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Prepared geometry failed its integrity check.",
         ));
     }
@@ -232,12 +232,12 @@ fn read_artifact(art: &ArtifactRef, expected_kind: ArtifactKind) -> Result<Artif
     let mut raw = Vec::new();
     decoder.take(MAX_ARTIFACT_BYTES + 1).read_to_end(&mut raw)?;
     if raw.len() as u64 > MAX_ARTIFACT_BYTES || raw.len() < MAGIC.len() + 1 {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Prepared geometry is too large or malformed.",
         ));
     }
     if &raw[..MAGIC.len()] != MAGIC || raw[MAGIC.len()] != kind_tag(expected_kind) {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Prepared geometry header is invalid.",
         ));
     }
@@ -247,9 +247,9 @@ fn read_artifact(art: &ArtifactRef, expected_kind: ArtifactKind) -> Result<Artif
             let n = read_u32(&raw, &mut pos)? as usize;
             let idx_bytes = n
                 .checked_mul(4)
-                .ok_or_else(|| BimaxError::validation("Oversized basis indices."))?;
+                .ok_or_else(|| JawShiftError::validation("Oversized basis indices."))?;
             if pos + idx_bytes + n > raw.len() {
-                return Err(BimaxError::validation("Truncated basis artifact."));
+                return Err(JawShiftError::validation("Truncated basis artifact."));
             }
             let mut indices = Vec::with_capacity(n);
             for chunk in raw[pos..pos + idx_bytes].chunks_exact(4) {
@@ -269,24 +269,24 @@ fn read_artifact(art: &ArtifactRef, expected_kind: ArtifactKind) -> Result<Artif
             let count = read_u32(&raw, &mut pos)? as usize;
             let bit_len = read_u32(&raw, &mut pos)? as usize;
             if count > 4 {
-                return Err(BimaxError::validation("Invalid cut artifact masks."));
+                return Err(JawShiftError::validation("Invalid cut artifact masks."));
             }
             let mut masks = BTreeMap::new();
             for _ in 0..count {
                 if pos >= raw.len() {
-                    return Err(BimaxError::validation("Truncated cut artifact."));
+                    return Err(JawShiftError::validation("Truncated cut artifact."));
                 }
                 let name_len = raw[pos] as usize;
                 pos += 1;
                 if pos + name_len > raw.len() {
-                    return Err(BimaxError::validation("Truncated cut mask name."));
+                    return Err(JawShiftError::validation("Truncated cut mask name."));
                 }
                 let name = String::from_utf8(raw[pos..pos + name_len].to_vec())
-                    .map_err(|_| BimaxError::validation("Invalid cut mask name."))?;
+                    .map_err(|_| JawShiftError::validation("Invalid cut mask name."))?;
                 pos += name_len;
                 let packed_len = read_u32(&raw, &mut pos)? as usize;
                 if pos + packed_len > raw.len() || packed_len != bit_len.div_ceil(8) {
-                    return Err(BimaxError::validation(
+                    return Err(JawShiftError::validation(
                         "Prepared cut mask has unexpected dimensions.",
                     ));
                 }
@@ -295,14 +295,14 @@ fn read_artifact(art: &ArtifactRef, expected_kind: ArtifactKind) -> Result<Artif
                 masks.insert(name, packed);
             }
             if pos != raw.len() {
-                return Err(BimaxError::validation("Trailing bytes in cut artifact."));
+                return Err(JawShiftError::validation("Trailing bytes in cut artifact."));
             }
             Ok(ArtifactPayload::Cut { masks, bit_len })
         }
         ArtifactKind::Upper | ArtifactKind::Lower => {
             let n = read_u32(&raw, &mut pos)? as usize;
             if pos + n > raw.len() {
-                return Err(BimaxError::validation("Truncated subsystem artifact."));
+                return Err(JawShiftError::validation("Truncated subsystem artifact."));
             }
             let labels = raw[pos..pos + n].to_vec();
             pos += n;
@@ -311,19 +311,19 @@ fn read_artifact(art: &ArtifactRef, expected_kind: ArtifactKind) -> Result<Artif
         }
         ArtifactKind::Scene => {
             if pos + 64 * 3 != raw.len() {
-                return Err(BimaxError::validation("Malformed scene artifact."));
+                return Err(JawShiftError::validation("Malformed scene artifact."));
             }
             let basis = String::from_utf8(raw[pos..pos + 64].to_vec())
-                .map_err(|_| BimaxError::validation("Invalid scene basis key."))?;
+                .map_err(|_| JawShiftError::validation("Invalid scene basis key."))?;
             let upper = String::from_utf8(raw[pos + 64..pos + 128].to_vec())
-                .map_err(|_| BimaxError::validation("Invalid scene upper key."))?;
+                .map_err(|_| JawShiftError::validation("Invalid scene upper key."))?;
             let lower = String::from_utf8(raw[pos + 128..pos + 192].to_vec())
-                .map_err(|_| BimaxError::validation("Invalid scene lower key."))?;
+                .map_err(|_| JawShiftError::validation("Invalid scene lower key."))?;
             if !is_valid_sha256_hex(&basis)
                 || !is_valid_sha256_hex(&upper)
                 || !is_valid_sha256_hex(&lower)
             {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Prepared geometry dependency is invalid.",
                 ));
             }
@@ -349,12 +349,12 @@ fn validate_basis(
         || indices.windows(2).any(|w| w[1] <= w[0])
         || parents.iter().any(|&p| !(1..=4).contains(&p))
     {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Prepared bone indexing does not match the volume geometry.",
         ));
     }
     if meshes.keys().any(|&k| !(1..=4).contains(&k)) {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Prepared geometry contains unknown meshes.",
         ));
     }
@@ -368,14 +368,14 @@ fn validate_subsystem(
     allowed: &BTreeSet<u8>,
 ) -> Result<()> {
     if labels.len() != expected_count || labels.iter().any(|l| !allowed.contains(l)) {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Prepared fragment assignments are invalid.",
         ));
     }
     let present: BTreeSet<u8> = labels.iter().copied().collect();
     let mesh_keys: BTreeSet<u8> = meshes.keys().copied().collect();
     if mesh_keys != present {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Prepared fragment meshes do not match their assignments.",
         ));
     }
@@ -629,7 +629,7 @@ fn prepare_subsystem(
             if let Some(prev) = &previous
                 && prev.iter().zip(mask.iter()).any(|(&p, &m)| p && !m)
             {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "The selected Le Fort cuts cross: the lower-level cut must lie inside the higher-level cut.",
                 ));
             }
@@ -644,7 +644,7 @@ fn prepare_subsystem(
             }
         }
         if upper_cuts.len() > 1 && upper_labels.iter().any(|ul| !labels.contains(ul)) {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "The selected nested cuts leave an upper fragment empty; adjust the cut geometry.",
             ));
         }
@@ -749,17 +749,17 @@ pub fn load_geometry(options: &LoadOptions) -> Result<PreparedGeometry> {
     let scene_ref = options
         .refs
         .get(&options.key)
-        .ok_or_else(|| BimaxError::validation("Prepared scene artifact is missing."))?;
+        .ok_or_else(|| JawShiftError::validation("Prepared scene artifact is missing."))?;
     let ArtifactPayload::Scene {
         basis,
         upper,
         lower,
     } = read_artifact(scene_ref, ArtifactKind::Scene)?
     else {
-        return Err(BimaxError::validation("Invalid scene artifact."));
+        return Err(JawShiftError::validation("Invalid scene artifact."));
     };
     if (basis.clone(), upper.clone(), lower.clone()) != options.expected {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Prepared geometry belongs to different cuts or anatomy.",
         ));
     }
@@ -767,38 +767,38 @@ pub fn load_geometry(options: &LoadOptions) -> Result<PreparedGeometry> {
     let basis_ref = options
         .refs
         .get(&basis)
-        .ok_or_else(|| BimaxError::validation("Prepared basis artifact is missing."))?;
+        .ok_or_else(|| JawShiftError::validation("Prepared basis artifact is missing."))?;
     let ArtifactPayload::Basis {
         indices,
         parents,
         meshes: anatomy_meshes,
     } = read_artifact(basis_ref, ArtifactKind::Basis)?
     else {
-        return Err(BimaxError::validation("Invalid basis artifact."));
+        return Err(JawShiftError::validation("Invalid basis artifact."));
     };
     validate_basis(&indices, &parents, &anatomy_meshes, &options.geometry)?;
 
     let upper_ref = options
         .refs
         .get(&upper)
-        .ok_or_else(|| BimaxError::validation("Prepared upper artifact is missing."))?;
+        .ok_or_else(|| JawShiftError::validation("Prepared upper artifact is missing."))?;
     let ArtifactPayload::Subsystem {
         labels: upper_lbls,
         meshes: upper_meshes,
     } = read_artifact(upper_ref, ArtifactKind::Upper)?
     else {
-        return Err(BimaxError::validation("Invalid upper artifact."));
+        return Err(JawShiftError::validation("Invalid upper artifact."));
     };
     let lower_ref = options
         .refs
         .get(&lower)
-        .ok_or_else(|| BimaxError::validation("Prepared lower artifact is missing."))?;
+        .ok_or_else(|| JawShiftError::validation("Prepared lower artifact is missing."))?;
     let ArtifactPayload::Subsystem {
         labels: lower_lbls,
         meshes: lower_meshes,
     } = read_artifact(lower_ref, ArtifactKind::Lower)?
     else {
-        return Err(BimaxError::validation("Invalid lower artifact."));
+        return Err(JawShiftError::validation("Invalid lower artifact."));
     };
 
     let upper_count = parents.iter().filter(|&&p| p == 2).count();
@@ -958,17 +958,17 @@ pub fn sample_labels(doc: &mut Document, points: &[[f64; 3]]) -> Result<Vec<u8>>
     let scene_ref = doc
         .artifacts
         .get(&options.key)
-        .ok_or_else(|| BimaxError::validation("Missing prepared scene artifact."))?;
+        .ok_or_else(|| JawShiftError::validation("Missing prepared scene artifact."))?;
     let ArtifactPayload::Scene {
         basis,
         upper,
         lower,
     } = read_artifact(scene_ref, ArtifactKind::Scene)?
     else {
-        return Err(BimaxError::validation("Invalid scene artifact."));
+        return Err(JawShiftError::validation("Invalid scene artifact."));
     };
     if (basis.clone(), upper.clone(), lower.clone()) != options.expected {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Prepared review belongs to different cuts or anatomy.",
         ));
     }
@@ -979,11 +979,11 @@ pub fn sample_labels(doc: &mut Document, points: &[[f64; 3]]) -> Result<Vec<u8>>
     } = read_artifact(
         doc.artifacts
             .get(&basis)
-            .ok_or_else(|| BimaxError::validation("Missing basis artifact."))?,
+            .ok_or_else(|| JawShiftError::validation("Missing basis artifact."))?,
         ArtifactKind::Basis,
     )?
     else {
-        return Err(BimaxError::validation("Invalid basis artifact."));
+        return Err(JawShiftError::validation("Invalid basis artifact."));
     };
     validate_basis(&indices, &parents, &meshes, &doc.geometry)?;
     let ArtifactPayload::Subsystem {
@@ -991,22 +991,22 @@ pub fn sample_labels(doc: &mut Document, points: &[[f64; 3]]) -> Result<Vec<u8>>
     } = read_artifact(
         doc.artifacts
             .get(&upper)
-            .ok_or_else(|| BimaxError::validation("Missing upper artifact."))?,
+            .ok_or_else(|| JawShiftError::validation("Missing upper artifact."))?,
         ArtifactKind::Upper,
     )?
     else {
-        return Err(BimaxError::validation("Invalid upper artifact."));
+        return Err(JawShiftError::validation("Invalid upper artifact."));
     };
     let ArtifactPayload::Subsystem {
         labels: lower_lbls, ..
     } = read_artifact(
         doc.artifacts
             .get(&lower)
-            .ok_or_else(|| BimaxError::validation("Missing lower artifact."))?,
+            .ok_or_else(|| JawShiftError::validation("Missing lower artifact."))?,
         ArtifactKind::Lower,
     )?
     else {
-        return Err(BimaxError::validation("Invalid lower artifact."));
+        return Err(JawShiftError::validation("Invalid lower artifact."));
     };
 
     let [nz, ny, nx] = doc.geometry.shape;
@@ -1052,22 +1052,22 @@ pub fn sample_cut_labels(
     } = read_artifact(
         doc.artifacts
             .get(&basis_k)
-            .ok_or_else(|| BimaxError::validation("Missing basis artifact."))?,
+            .ok_or_else(|| JawShiftError::validation("Missing basis artifact."))?,
         ArtifactKind::Basis,
     )?
     else {
-        return Err(BimaxError::validation("Invalid basis artifact."));
+        return Err(JawShiftError::validation("Invalid basis artifact."));
     };
     validate_basis(&indices, &parents, &meshes, &doc.geometry)?;
     let cut_k = doc.cut_key(cut_id);
     let ArtifactPayload::Cut { masks, bit_len } = read_artifact(
         doc.artifacts
             .get(&cut_k)
-            .ok_or_else(|| BimaxError::validation("Missing cut artifact."))?,
+            .ok_or_else(|| JawShiftError::validation("Missing cut artifact."))?,
         ArtifactKind::Cut,
     )?
     else {
-        return Err(BimaxError::validation("Invalid cut artifact."));
+        return Err(JawShiftError::validation("Invalid cut artifact."));
     };
     let parent_code: u8 = if cut_id.kind() == CutKind::Lefort {
         2
@@ -1081,7 +1081,7 @@ pub fn sample_cut_labels(
         .map(|(&idx, _)| idx)
         .collect();
     if bit_len != parent_indices.len() {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Prepared cut mask has unexpected dimensions.",
         ));
     }

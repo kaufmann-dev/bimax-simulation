@@ -1,15 +1,15 @@
-//! End-to-end tests for the headless `bimax-cli` command suite and JSON contract.
+//! End-to-end tests for the headless `jawshift-cli` command suite and JSON contract.
 
 mod common;
 
 use std::{fs, path::Path};
 
-use bimax::{cli::run_cli, error::CancellationToken, storage::save_project};
+use jawshift::{cli::run_cli, error::CancellationToken, storage::save_project};
 use serde_json::Value;
 
 fn cli(args: &[&str]) -> (i32, Value) {
     let mut full = Vec::with_capacity(args.len() + 1);
-    full.push("bimax-cli");
+    full.push("jawshift-cli");
     full.extend_from_slice(args);
     let (code, stdout) = run_cli(full);
     let parsed: Value = serde_json::from_str(&stdout)
@@ -28,7 +28,7 @@ fn save_fixture(dir: &Path, name: &str) -> std::path::PathBuf {
 #[test]
 fn cli_planning_preview_pick_and_exports_work_without_backups() {
     let dir = tempfile::TempDir::new().unwrap();
-    let project = save_fixture(dir.path(), "case.bimax");
+    let project = save_fixture(dir.path(), "case.jawshift");
     let proj = project.to_str().unwrap();
 
     // 1. Inspect initial document.
@@ -226,7 +226,7 @@ fn cli_planning_preview_pick_and_exports_work_without_backups() {
 #[test]
 fn cli_batch_commits_atomically_and_rolls_back_on_error() {
     let dir = tempfile::TempDir::new().unwrap();
-    let project = save_fixture(dir.path(), "batch.bimax");
+    let project = save_fixture(dir.path(), "batch.jawshift");
     let proj = project.to_str().unwrap();
 
     // Failing batch: op 0 creates scenario, op 1 selects invalid cuts -> nothing saved!

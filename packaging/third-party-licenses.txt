@@ -1,4 +1,4 @@
-BIMAX includes the following open source software. Regenerate this file with:
+JawShift includes the following open source software. Regenerate this file with:
 cargo about generate -c packaging/about.toml packaging/about.hbs -o packaging/third-party-licenses.txt
 
 The fonts Inter and JetBrains Mono are included under the SIL Open Font License 1.1, see the files next to
@@ -4958,7 +4958,7 @@ SOFTWARE.
 MIT License
 
 Used by:
-- bimax 0.3.2 (https://github.com/kaufmann-dev/bimax-simulation)
+- jawshift 0.3.2 (https://github.com/kaufmann-dev/jawshift)
 - accesskit 0.25.2 (https://github.com/AccessKit/accesskit)
 - accesskit_atspi_common 0.21.2 (https://github.com/AccessKit/accesskit)
 - accesskit_consumer 0.39.3 (https://github.com/AccessKit/accesskit)
@@ -6767,4 +6767,3 @@ the following restrictions:
     misrepresented as being the original software.
 
 3. This notice may not be removed or altered from any source distribution.
-

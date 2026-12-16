@@ -14,7 +14,7 @@ use crate::{
         VoxelRoi, component_indices, default_cuts, label_counts, load_volume, separate,
         validate_fragment_preview,
     },
-    error::{BimaxError, CancellationToken, Result},
+    error::{CancellationToken, JawShiftError, Result},
     model::{ArtifactRef, Document},
     prepared::{LoadOptions, PreparedGeometry, anatomy_display, load_geometry, prepare_geometry},
     storage::{FileVersion, export_labelmaps, file_version, load_project, save_project},
@@ -192,7 +192,9 @@ impl JobRunner {
 
     pub fn submit(&mut self, request: JobRequest, revision: Option<u64>) -> Result<u64> {
         if self.is_busy() {
-            return Err(BimaxError::validation("A computation is already running."));
+            return Err(JawShiftError::validation(
+                "A computation is already running.",
+            ));
         }
         let id = self.next_id;
         self.next_id += 1;
@@ -258,7 +260,7 @@ impl JobRunner {
                         let was_cancelled = token.is_cancelled();
                         self.active = None;
                         if was_cancelled {
-                            finished = Some((revision, Err(BimaxError::Cancelled)));
+                            finished = Some((revision, Err(JawShiftError::Cancelled)));
                         } else {
                             finished = Some((revision, result));
                         }
@@ -281,7 +283,7 @@ fn execute_job(
             let mut doc = load_volume(&path, Some(progress), cancel)?;
             let (anatomy_meshes, counts) = anatomy_display(&mut doc, Some(progress), cancel)?;
             if file_version(&path) != version {
-                return Err(BimaxError::conflict(
+                return Err(JawShiftError::conflict(
                     "External file conflict during loading. Retry opening the file.",
                 ));
             }
@@ -316,7 +318,7 @@ fn execute_job(
                 fragment_meshes = Some(prepared.surfaces);
             }
             if file_version(&path) != version {
-                return Err(BimaxError::conflict(
+                return Err(JawShiftError::conflict(
                     "External file conflict during loading. Retry opening the file.",
                 ));
             }
@@ -346,7 +348,7 @@ fn execute_job(
         }
         JobRequest::PrepareScene { mut doc } => {
             if !doc.cuts_accepted() {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Preview and accept the selected cuts before movement.",
                 ));
             }

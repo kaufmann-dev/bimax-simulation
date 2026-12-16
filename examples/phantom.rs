@@ -2,13 +2,13 @@
 
 use std::path::PathBuf;
 
-use bimax::{geometry::Geometry, nifti::write_u8_nifti_gz};
+use jawshift::{geometry::Geometry, nifti::write_u8_nifti_gz};
 
 fn main() {
     let mut args = std::env::args().skip(1);
     let out = PathBuf::from(
         args.next()
-            .unwrap_or_else(|| "/tmp/bimax-phantom.nii.gz".into()),
+            .unwrap_or_else(|| "/tmp/jawshift-phantom.nii.gz".into()),
     );
     let size: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(64);
     let shape = [size, size, size];

@@ -1,24 +1,24 @@
 [package]
-name = "bimax"
+name = "jawshift"
 version = "0.3.2"
 edition = "2024"
 rust-version = "1.96"
 license = "MIT OR Apache-2.0"
 description = "Explore jaw movements in 3D from a binary bone volume"
-repository = "https://github.com/kaufmann-dev/bimax-simulation"
+repository = "https://github.com/kaufmann-dev/jawshift"
 authors = ["David Kaufmann"]
 
 [lib]
-name = "bimax"
+name = "jawshift"
 path = "src/lib.rs"
 
 [[bin]]
-name = "bimax"
+name = "jawshift"
 path = "src/main.rs"
 
 [[bin]]
-name = "bimax-cli"
-path = "src/bin/bimax-cli.rs"
+name = "jawshift-cli"
+path = "src/bin/jawshift-cli.rs"
 
 [dependencies]
 ab_glyph = "0.2.33"
@@ -77,16 +77,16 @@ unsafe_code = "forbid"
 
 # Windows, macOS, Debian and AppImage packages: `cargo packager --release`
 [package.metadata.packager]
-product-name = "BIMAX"
-identifier = "dev.kaufmann.bimax"
+product-name = "JawShift"
+identifier = "dev.kaufmann.jawshift"
 publisher = "David Kaufmann"
 category = "Medical"
 copyright = "David Kaufmann"
 icons = ["assets/icon.png", "assets/icon.ico", "assets/icon.icns"]
 out-dir = "dist"
 binaries = [
-    { path = "bimax", main = true },
-    { path = "bimax-cli", main = false },
+    { path = "jawshift", main = true },
+    { path = "jawshift-cli", main = false },
 ]
 resources = [
     { src = "packaging/third-party-licenses.txt", target = "third-party-licenses.txt" },
@@ -99,16 +99,16 @@ signing-identity = "-"
 minimum-system-version = "11.0"
 
 [package.metadata.packager.deb]
-package-name = "bimax"
+package-name = "jawshift"
 section = "graphics"
-desktop-template = "packaging/bimax.desktop"
+desktop-template = "packaging/jawshift.desktop"
 depends = [
     "libc6", "libgcc-s1", "libegl1", "libvulkan1", "libwayland-client0", "libx11-6", "libx11-xcb1",
     "libxcursor1", "libxi6", "libxkbcommon0", "libxkbcommon-x11-0", "libxrandr2",
 ]
 
 [package.metadata.packager.deb.files]
-"packaging/bimax.xml" = "/usr/share/mime/packages/bimax.xml"
+"packaging/jawshift.xml" = "/usr/share/mime/packages/jawshift.xml"
 
 [package.metadata.packager.appimage]
 libs = ["libxkbcommon-x11.so.0", "libxkbcommon.so.0"]
@@ -116,13 +116,13 @@ libs = ["libxkbcommon-x11.so.0", "libxkbcommon.so.0"]
 # Fedora and RHEL package: `cargo generate-rpm`
 [package.metadata.generate-rpm]
 assets = [
-    { source = "target/release/bimax", dest = "/usr/bin/bimax", mode = "755" },
-    { source = "target/release/bimax-cli", dest = "/usr/bin/bimax-cli", mode = "755" },
-    { source = "packaging/bimax.desktop", dest = "/usr/share/applications/bimax.desktop", mode = "644" },
-    { source = "packaging/bimax.xml", dest = "/usr/share/mime/packages/bimax.xml", mode = "644" },
-    { source = "assets/icon.png", dest = "/usr/share/icons/hicolor/512x512/apps/bimax.png", mode = "644" },
-    { source = "packaging/third-party-licenses.txt", dest = "/usr/share/doc/bimax/third-party-licenses.txt", mode = "644", doc = true },
-    { source = "assets/fonts/*-OFL.txt", dest = "/usr/share/doc/bimax/", mode = "644", doc = true },
+    { source = "target/release/jawshift", dest = "/usr/bin/jawshift", mode = "755" },
+    { source = "target/release/jawshift-cli", dest = "/usr/bin/jawshift-cli", mode = "755" },
+    { source = "packaging/jawshift.desktop", dest = "/usr/share/applications/jawshift.desktop", mode = "644" },
+    { source = "packaging/jawshift.xml", dest = "/usr/share/mime/packages/jawshift.xml", mode = "644" },
+    { source = "assets/icon.png", dest = "/usr/share/icons/hicolor/512x512/apps/jawshift.png", mode = "644" },
+    { source = "packaging/third-party-licenses.txt", dest = "/usr/share/doc/jawshift/third-party-licenses.txt", mode = "644", doc = true },
+    { source = "assets/fonts/*-OFL.txt", dest = "/usr/share/doc/jawshift/", mode = "644", doc = true },
 ]
 
 [package.metadata.generate-rpm.requires]

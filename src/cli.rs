@@ -1,4 +1,4 @@
-//! Headless `bimax-cli` planning, preview, picking, and export commands for agents and scripts.
+//! Headless `jawshift-cli` planning, preview, picking, and export commands for agents and scripts.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -17,7 +17,7 @@ use crate::{
         inspect_document,
     },
     engine::{default_cuts, required_fragment_labels},
-    error::{BimaxError, CancellationToken, Result},
+    error::{CancellationToken, JawShiftError, Result},
     model::{
         CutGeometry, CutId, Document, MeasurementKind, MotionTarget, ProximalId, fragment_color,
     },
@@ -32,9 +32,9 @@ use crate::{
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "bimax-cli",
+    name = "jawshift-cli",
     version,
-    about = "Headless planning commands for .bimax projects (JSON on stdout)"
+    about = "Headless planning commands for .jawshift projects (JSON on stdout)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -325,13 +325,13 @@ fn abs_project(path: &Path) -> Result<PathBuf> {
     } else {
         std::env::current_dir()?.join(path)
     };
-    let is_bimax = abs
+    let is_jawshift = abs
         .extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("bimax"));
-    if !is_bimax || !abs.is_file() {
-        return Err(BimaxError::validation(format!(
-            "{} is not an existing .bimax project file.",
+        .is_some_and(|e| e.eq_ignore_ascii_case("jawshift"));
+    if !is_jawshift || !abs.is_file() {
+        return Err(JawShiftError::validation(format!(
+            "{} is not an existing .jawshift project file.",
             path.display()
         )));
     }
@@ -363,7 +363,7 @@ fn save_in_place(doc: &mut Document, path: &Path, version: Option<FileVersion>) 
 fn activate(doc: &mut Document, scenario: &str) -> Result<()> {
     if !doc.scenarios.contains_key(scenario) {
         let names: Vec<&str> = doc.scenarios.keys().collect();
-        return Err(BimaxError::validation(format!(
+        return Err(JawShiftError::validation(format!(
             "Unknown scenario {scenario:?}; scenarios: {}.",
             names.join(", ")
         )));
@@ -393,7 +393,7 @@ fn resolve_hidden(doc: &Document, identities: &[String]) -> Result<BTreeSet<u8>>
     }
     if !unknown.is_empty() {
         let available: Vec<&str> = labels.keys().map(String::as_str).collect();
-        return Err(BimaxError::validation(format!(
+        return Err(JawShiftError::validation(format!(
             "Unknown fragment(s) {}; fragments: {}.",
             unknown.join(", "),
             available.join(", ")
@@ -404,7 +404,7 @@ fn resolve_hidden(doc: &Document, identities: &[String]) -> Result<BTreeSet<u8>>
 
 fn vec3_arg(v: Vec<f64>) -> Result<[f64; 3]> {
     if v.len() != 3 {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Expected three numeric coordinates R A S.",
         ));
     }
@@ -432,7 +432,7 @@ fn parse_json_arg(arg: &str) -> Result<serde_json::Value> {
     } else {
         arg.to_string()
     };
-    serde_json::from_str(&text).map_err(|e| BimaxError::validation(format!("Invalid JSON: {e}")))
+    serde_json::from_str(&text).map_err(|e| JawShiftError::validation(format!("Invalid JSON: {e}")))
 }
 
 fn parse_batch_command(
@@ -444,11 +444,11 @@ fn parse_batch_command(
             let name = obj
                 .remove("name")
                 .and_then(|v| v.as_str().map(String::from))
-                .ok_or_else(|| BimaxError::validation("create_scenario requires name."))?;
+                .ok_or_else(|| JawShiftError::validation("create_scenario requires name."))?;
             let source = match obj.remove("source") {
                 None | Some(serde_json::Value::Null) => None,
                 Some(serde_json::Value::String(s)) => Some(s),
-                _ => return Err(BimaxError::validation("source must be a string.")),
+                _ => return Err(JawShiftError::validation("source must be a string.")),
             };
             Ok(Command::CreateScenario { name, source })
         }
@@ -456,15 +456,15 @@ fn parse_batch_command(
         "select_cuts" => {
             let ids_val = obj
                 .remove("cut_ids")
-                .ok_or_else(|| BimaxError::validation("select_cuts requires cut_ids."))?;
+                .ok_or_else(|| JawShiftError::validation("select_cuts requires cut_ids."))?;
             let arr = ids_val
                 .as_array()
-                .ok_or_else(|| BimaxError::validation("cut_ids must be a list."))?;
+                .ok_or_else(|| JawShiftError::validation("cut_ids must be a list."))?;
             let mut cut_ids = Vec::with_capacity(arr.len());
             for item in arr {
                 let s = item
                     .as_str()
-                    .ok_or_else(|| BimaxError::validation("Cut IDs must be strings."))?;
+                    .ok_or_else(|| JawShiftError::validation("Cut IDs must be strings."))?;
                 cut_ids.push(CutId::parse(s)?);
             }
             Ok(Command::SelectCuts { cut_ids })
@@ -473,13 +473,13 @@ fn parse_batch_command(
             let cid = obj
                 .remove("cut_id")
                 .and_then(|v| v.as_str().map(String::from))
-                .ok_or_else(|| BimaxError::validation("replace_cut requires cut_id."))?;
+                .ok_or_else(|| JawShiftError::validation("replace_cut requires cut_id."))?;
             let cut_id = CutId::parse(&cid)?;
             let geom_val = obj
                 .remove("geometry")
-                .ok_or_else(|| BimaxError::validation("replace_cut requires geometry."))?;
+                .ok_or_else(|| JawShiftError::validation("replace_cut requires geometry."))?;
             let geometry: CutGeometry = serde_json::from_value(geom_val)
-                .map_err(|e| BimaxError::validation(format!("Invalid cut geometry: {e}")))?;
+                .map_err(|e| JawShiftError::validation(format!("Invalid cut geometry: {e}")))?;
             Ok(Command::ReplaceCut {
                 cut_id,
                 geometry: Box::new(geometry),
@@ -488,16 +488,16 @@ fn parse_batch_command(
         "set_movements" => {
             let targets_val = obj
                 .remove("targets")
-                .ok_or_else(|| BimaxError::validation("set_movements requires targets."))?;
+                .ok_or_else(|| JawShiftError::validation("set_movements requires targets."))?;
             let map = targets_val
                 .as_object()
-                .ok_or_else(|| BimaxError::validation("targets must be an object."))?;
+                .ok_or_else(|| JawShiftError::validation("targets must be an object."))?;
             let mut targets = BTreeMap::new();
             for (k, v) in map {
                 let target = MotionTarget::parse(k)?;
-                let fields = v
-                    .as_object()
-                    .ok_or_else(|| BimaxError::validation("Unknown movement target or field."))?;
+                let fields = v.as_object().ok_or_else(|| {
+                    JawShiftError::validation("Unknown movement target or field.")
+                })?;
                 let mut update = MovementUpdate::default();
                 for (fk, fv) in fields {
                     match fk.as_str() {
@@ -512,7 +512,7 @@ fn parse_batch_command(
                         }
                         "translation" | "pivot" | "rotation" => {}
                         _ => {
-                            return Err(BimaxError::validation(
+                            return Err(JawShiftError::validation(
                                 "Unknown movement target or field.",
                             ));
                         }
@@ -526,23 +526,23 @@ fn parse_batch_command(
             let target = obj
                 .remove("target")
                 .and_then(|v| v.as_str().map(String::from))
-                .ok_or_else(|| BimaxError::validation("reset_pivot requires target."))?;
+                .ok_or_else(|| JawShiftError::validation("reset_pivot requires target."))?;
             Ok(Command::ResetPivot {
                 target: MotionTarget::parse(&target)?,
             })
         }
         "set_proximal_rotations" => {
             let targets_val = obj.remove("targets").ok_or_else(|| {
-                BimaxError::validation("set_proximal_rotations requires targets.")
+                JawShiftError::validation("set_proximal_rotations requires targets.")
             })?;
             let map = targets_val
                 .as_object()
-                .ok_or_else(|| BimaxError::validation("targets must be an object."))?;
+                .ok_or_else(|| JawShiftError::validation("targets must be an object."))?;
             let mut targets = BTreeMap::new();
             for (k, v) in map {
                 let pid = ProximalId::parse(k)?;
                 let fields = v.as_object().ok_or_else(|| {
-                    BimaxError::validation(
+                    JawShiftError::validation(
                         "Proximal targets support rotation and pivot only; translation is unavailable.",
                     )
                 })?;
@@ -552,7 +552,7 @@ fn parse_batch_command(
                         "pivot" => update.pivot = Some(serde_json::from_value(fv.clone())?),
                         "rotation" => update.rotation = Some(parse_rotation_value(fv)?),
                         _ => {
-                            return Err(BimaxError::validation(
+                            return Err(JawShiftError::validation(
                                 "Proximal targets support rotation and pivot only; translation is unavailable.",
                             ));
                         }
@@ -564,16 +564,16 @@ fn parse_batch_command(
         }
         "reset_proximal_rotations" => {
             let targets_val = obj.remove("targets").ok_or_else(|| {
-                BimaxError::validation("reset_proximal_rotations requires targets.")
+                JawShiftError::validation("reset_proximal_rotations requires targets.")
             })?;
             let arr = targets_val
                 .as_array()
-                .ok_or_else(|| BimaxError::validation("targets must be a list."))?;
+                .ok_or_else(|| JawShiftError::validation("targets must be a list."))?;
             let mut targets = Vec::with_capacity(arr.len());
             for item in arr {
                 let s = item
                     .as_str()
-                    .ok_or_else(|| BimaxError::validation("Invalid proximal target."))?;
+                    .ok_or_else(|| JawShiftError::validation("Invalid proximal target."))?;
                 targets.push(ProximalId::parse(s)?);
             }
             let clear_pivots = obj
@@ -597,7 +597,7 @@ fn parse_batch_command(
             let name = obj
                 .remove("name")
                 .and_then(|v| v.as_str().map(String::from))
-                .ok_or_else(|| BimaxError::validation("set_measurement requires name."))?;
+                .ok_or_else(|| JawShiftError::validation("set_measurement requires name."))?;
             let remove = obj
                 .remove("remove")
                 .and_then(|v| v.as_bool())
@@ -605,7 +605,7 @@ fn parse_batch_command(
             let kind = match obj.remove("kind") {
                 None | Some(serde_json::Value::Null) => None,
                 Some(serde_json::Value::String(s)) => Some(MeasurementKind::parse(&s)?),
-                _ => return Err(BimaxError::validation("Invalid measurement kind.")),
+                _ => return Err(JawShiftError::validation("Invalid measurement kind.")),
             };
             let landmarks = match obj.remove("landmarks") {
                 None | Some(serde_json::Value::Null) => None,
@@ -620,24 +620,24 @@ fn parse_batch_command(
         }
         "set_orientation" => {
             let rot = obj.remove("rotation").ok_or_else(|| {
-                BimaxError::validation("Orientation requires pitch, roll and yaw.")
+                JawShiftError::validation("Orientation requires pitch, roll and yaw.")
             })?;
             let map = rot.as_object().ok_or_else(|| {
-                BimaxError::validation("Orientation requires pitch, roll and yaw.")
+                JawShiftError::validation("Orientation requires pitch, roll and yaw.")
             })?;
             if map.len() != 3 {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Orientation requires pitch, roll and yaw.",
                 ));
             }
             let pitch = map.get("pitch").and_then(|v| v.as_f64()).ok_or_else(|| {
-                BimaxError::validation("Orientation requires pitch, roll and yaw.")
+                JawShiftError::validation("Orientation requires pitch, roll and yaw.")
             })?;
             let roll = map.get("roll").and_then(|v| v.as_f64()).ok_or_else(|| {
-                BimaxError::validation("Orientation requires pitch, roll and yaw.")
+                JawShiftError::validation("Orientation requires pitch, roll and yaw.")
             })?;
             let yaw = map.get("yaw").and_then(|v| v.as_f64()).ok_or_else(|| {
-                BimaxError::validation("Orientation requires pitch, roll and yaw.")
+                JawShiftError::validation("Orientation requires pitch, roll and yaw.")
             })?;
             Ok(Command::SetOrientation {
                 angles: [pitch, roll, yaw],
@@ -647,7 +647,7 @@ fn parse_batch_command(
             let name = obj
                 .remove("name")
                 .and_then(|v| v.as_str().map(String::from))
-                .ok_or_else(|| BimaxError::validation("set_landmark requires name."))?;
+                .ok_or_else(|| JawShiftError::validation("set_landmark requires name."))?;
             let remove = obj
                 .remove("remove")
                 .and_then(|v| v.as_bool())
@@ -670,14 +670,14 @@ fn parse_batch_command(
             let fragment = obj
                 .remove("fragment")
                 .and_then(|v| v.as_str().map(String::from))
-                .ok_or_else(|| BimaxError::validation("confirm_fragment requires fragment."))?;
-            let point = serde_json::from_value(
-                obj.remove("point")
-                    .ok_or_else(|| BimaxError::validation("confirm_fragment requires point."))?,
-            )?;
+                .ok_or_else(|| JawShiftError::validation("confirm_fragment requires fragment."))?;
+            let point =
+                serde_json::from_value(obj.remove("point").ok_or_else(|| {
+                    JawShiftError::validation("confirm_fragment requires point.")
+                })?)?;
             Ok(Command::ConfirmFragment { fragment, point })
         }
-        other => Err(BimaxError::validation(format!(
+        other => Err(JawShiftError::validation(format!(
             "Unknown planning command {other}."
         ))),
     }
@@ -686,18 +686,18 @@ fn parse_batch_command(
 fn parse_rotation_value(v: &serde_json::Value) -> Result<RotationUpdate> {
     let map = v
         .as_object()
-        .ok_or_else(|| BimaxError::validation("Rotation uses named pitch, roll, yaw fields."))?;
+        .ok_or_else(|| JawShiftError::validation("Rotation uses named pitch, roll, yaw fields."))?;
     let mut rot = RotationUpdate::default();
     for (k, val) in map {
         let num = val
             .as_f64()
-            .ok_or_else(|| BimaxError::validation("Rotation angles must be finite numbers."))?;
+            .ok_or_else(|| JawShiftError::validation("Rotation angles must be finite numbers."))?;
         match k.as_str() {
             "pitch" => rot.pitch = Some(num),
             "roll" => rot.roll = Some(num),
             "yaw" => rot.yaw = Some(num),
             _ => {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Rotation uses named pitch, roll, yaw fields.",
                 ));
             }
@@ -706,7 +706,7 @@ fn parse_rotation_value(v: &serde_json::Value) -> Result<RotationUpdate> {
     Ok(rot)
 }
 
-/// Runs `bimax-cli` on `argv` and returns `(exit_code, json_stdout)`.
+/// Runs `jawshift-cli` on `argv` and returns `(exit_code, json_stdout)`.
 pub fn run_cli<I, T>(argv: I) -> (i32, String)
 where
     I: IntoIterator<Item = T>,
@@ -791,7 +791,7 @@ fn dispatch(cmd: CliCommand) -> Result<serde_json::Value> {
             let cid = CutId::parse(&cut_id)?;
             let val = parse_json_arg(&geometry)?;
             let parsed_geom: CutGeometry = serde_json::from_value(val)
-                .map_err(|e| BimaxError::validation(format!("Invalid cut geometry: {e}")))?;
+                .map_err(|e| JawShiftError::validation(format!("Invalid cut geometry: {e}")))?;
             run_edit(
                 &project,
                 Command::ReplaceCut {
@@ -815,7 +815,7 @@ fn dispatch(cmd: CliCommand) -> Result<serde_json::Value> {
                 rotation: rotation.to_update(),
             };
             if update.translation.is_none() && update.pivot.is_none() && update.rotation.is_none() {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Give --translation, --pivot and/or --pitch/--roll/--yaw.",
                 ));
             }
@@ -846,7 +846,7 @@ fn dispatch(cmd: CliCommand) -> Result<serde_json::Value> {
                 rotation: rotation.to_update(),
             };
             if update.pivot.is_none() && update.rotation.is_none() {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Give --pivot and/or --pitch/--roll/--yaw.",
                 ));
             }
@@ -900,10 +900,10 @@ fn dispatch(cmd: CliCommand) -> Result<serde_json::Value> {
             let mut landmarks = BTreeMap::new();
             for item in roles {
                 let (role, lm) = item.split_once('=').ok_or_else(|| {
-                    BimaxError::validation(format!("--role takes ROLE=LANDMARK, got {item:?}."))
+                    JawShiftError::validation(format!("--role takes ROLE=LANDMARK, got {item:?}."))
                 })?;
                 if role.is_empty() || lm.is_empty() {
-                    return Err(BimaxError::validation(format!(
+                    return Err(JawShiftError::validation(format!(
                         "--role takes ROLE=LANDMARK, got {item:?}."
                     )));
                 }
@@ -1058,7 +1058,7 @@ fn dispatch(cmd: CliCommand) -> Result<serde_json::Value> {
             size,
         } => {
             if !PREVIEW_VIEWS.contains(&view.as_str()) {
-                return Err(BimaxError::validation(format!(
+                return Err(JawShiftError::validation(format!(
                     "Unknown view {view:?}; use one of {}.",
                     PREVIEW_VIEWS.join(", ")
                 )));
@@ -1121,7 +1121,7 @@ fn dispatch(cmd: CliCommand) -> Result<serde_json::Value> {
             size,
         } => {
             if !VIEW_NAMES.contains(&view.as_str()) {
-                return Err(BimaxError::validation(format!(
+                return Err(JawShiftError::validation(format!(
                     "Unknown view {view:?}; use one of {}.",
                     VIEW_NAMES.join(", ")
                 )));
@@ -1243,9 +1243,9 @@ fn dispatch(cmd: CliCommand) -> Result<serde_json::Value> {
                 fs::read_to_string(&operations)?
             };
             let parsed: serde_json::Value = serde_json::from_str(&raw)
-                .map_err(|e| BimaxError::validation(format!("Invalid JSON operations: {e}")))?;
+                .map_err(|e| JawShiftError::validation(format!("Invalid JSON operations: {e}")))?;
             let list = parsed.as_array().ok_or_else(|| {
-                BimaxError::validation(
+                JawShiftError::validation(
                     "Operations must be a JSON list of {\"operation\": ..., \"scenario\": ..., ...}.",
                 )
             })?;
@@ -1255,7 +1255,7 @@ fn dispatch(cmd: CliCommand) -> Result<serde_json::Value> {
 
             for (index, item) in list.iter().enumerate() {
                 let mut obj = item.as_object().cloned().ok_or_else(|| {
-                    BimaxError::validation(
+                    JawShiftError::validation(
                         "Operations must be a JSON list of {\"operation\": ..., \"scenario\": ..., ...}.",
                     )
                 })?;
@@ -1267,7 +1267,7 @@ fn dispatch(cmd: CliCommand) -> Result<serde_json::Value> {
                     None | Some(serde_json::Value::Null) => None,
                     Some(serde_json::Value::String(s)) => Some(s),
                     _ => {
-                        return Err(BimaxError::validation(format!(
+                        return Err(JawShiftError::validation(format!(
                             "Operation {index} ({op}): scenario must be a string. Nothing was saved."
                         )));
                     }
@@ -1275,12 +1275,12 @@ fn dispatch(cmd: CliCommand) -> Result<serde_json::Value> {
                 let outcome = (|| -> Result<_> {
                     if op == "accept_combination" {
                         if !obj.is_empty() {
-                            return Err(BimaxError::validation(
+                            return Err(JawShiftError::validation(
                                 "accept_combination takes only a scenario.",
                             ));
                         }
                         let sc_name = sc.as_deref().ok_or_else(|| {
-                            BimaxError::validation(
+                            JawShiftError::validation(
                                 "Scenario edits require an explicit scenario name.",
                             )
                         })?;
@@ -1307,7 +1307,7 @@ fn dispatch(cmd: CliCommand) -> Result<serde_json::Value> {
                         results.push(serde_json::to_value(res)?);
                     }
                     Err(err) => {
-                        return Err(BimaxError::validation(format!(
+                        return Err(JawShiftError::validation(format!(
                             "Operation {index} ({op}): {err}. Nothing was saved."
                         )));
                     }

@@ -26,7 +26,7 @@ use serde::Serialize;
 use tempfile::NamedTempFile;
 
 use crate::{
-    error::{BimaxError, Result},
+    error::{JawShiftError, Result},
     model::{CutId, Document, MotionTarget, ProximalId},
     scene::{REPORT_IMAGE_SIZE, REPORT_VIEWS, Scene},
     symmetry::{landmark_results, measurement_results},
@@ -355,11 +355,11 @@ impl FontKit {
     fn load() -> Result<Self> {
         let make_pdf = |bytes: &'static [u8]| {
             PdfFont::new(Arc::new(bytes.to_vec()).into(), 0)
-                .ok_or_else(|| BimaxError::pdf("Could not load bundled Inter font for PDF."))
+                .ok_or_else(|| JawShiftError::pdf("Could not load bundled Inter font for PDF."))
         };
         let make_ab = |bytes: &'static [u8]| {
             FontRef::try_from_slice(bytes)
-                .map_err(|_| BimaxError::pdf("Could not parse bundled Inter metrics."))
+                .map_err(|_| JawShiftError::pdf("Could not parse bundled Inter metrics."))
         };
         Ok(Self {
             pdf_regular: make_pdf(INTER_REGULAR)?,
@@ -928,9 +928,9 @@ fn draw_wrapped_text(
 fn encode_pdf_image(img: &RgbaImage) -> Result<PdfImage> {
     let mut png_bytes = Vec::new();
     img.write_to(&mut Cursor::new(&mut png_bytes), ImageFormat::Png)
-        .map_err(|e| BimaxError::pdf(format!("Could not encode report PNG: {e}")))?;
+        .map_err(|e| JawShiftError::pdf(format!("Could not encode report PNG: {e}")))?;
     PdfImage::from_png(Arc::new(png_bytes).into(), true)
-        .map_err(|e| BimaxError::pdf(format!("Could not embed report PNG into PDF: {e}")))
+        .map_err(|e| JawShiftError::pdf(format!("Could not embed report PNG into PDF: {e}")))
 }
 
 fn draw_image_fit(surface: &mut Surface<'_>, img: &PdfImage, x: f64, y: f64, w: f64, h: f64) {
@@ -1083,7 +1083,7 @@ fn draw_footer(
     } else {
         ""
     };
-    let right_text = format!("{status}BIMAX {} · Page {page} of {pages}", data.version);
+    let right_text = format!("{status}JawShift {} · Page {page} of {pages}", data.version);
     draw_single_text(
         surface,
         fonts,
@@ -1383,13 +1383,13 @@ pub fn write_report_pdf(
     if let Ok(meta) = fs::symlink_metadata(&destination)
         && (meta.file_type().is_symlink() || meta.is_dir())
     {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Report destination must be a regular file path.",
         ));
     }
     let parent = destination
         .parent()
-        .ok_or_else(|| BimaxError::validation("Invalid report destination."))?;
+        .ok_or_else(|| JawShiftError::validation("Invalid report destination."))?;
     fs::create_dir_all(parent)?;
 
     let fonts = FontKit::load()?;
@@ -1441,7 +1441,7 @@ pub fn write_report_pdf(
 
     let mut pdf = PdfDocument::new();
     let page_settings = PageSettings::from_wh(pt(PAGE_W), pt(PAGE_H))
-        .ok_or_else(|| BimaxError::pdf("Invalid A4 landscape page size."))?;
+        .ok_or_else(|| JawShiftError::pdf("Invalid A4 landscape page size."))?;
 
     for page_num in 1..=total_pages {
         let mut page = pdf.start_page_with(page_settings.clone());
@@ -1520,16 +1520,16 @@ pub fn write_report_pdf(
 
     let bytes = pdf
         .finish()
-        .map_err(|e| BimaxError::pdf(format!("Could not finalize PDF document: {e:?}")))?;
+        .map_err(|e| JawShiftError::pdf(format!("Could not finalize PDF document: {e:?}")))?;
     if bytes.is_empty() {
-        return Err(BimaxError::pdf("The PDF writer produced an empty file."));
+        return Err(JawShiftError::pdf("The PDF writer produced an empty file."));
     }
 
     let mut tmp = NamedTempFile::new_in(parent)?;
     tmp.write_all(&bytes)?;
     tmp.as_file().sync_all()?;
     tmp.persist(&destination)
-        .map_err(|e| BimaxError::Io(e.error))?;
+        .map_err(|e| JawShiftError::Io(e.error))?;
     Ok(destination)
 }
 
@@ -1564,7 +1564,7 @@ pub fn export_report_with_size(
 ) -> Result<PathBuf> {
     let mut doc_check = doc.clone();
     if doc.fragments.is_none() || !doc_check.cuts_accepted() {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Review and accept the active cut combination before exporting a report.",
         ));
     }

@@ -1,28 +1,28 @@
-//! Headless desktop GUI tests driving `BimaxApp` through `egui_kittest` + `wgpu`.
+//! Headless desktop GUI tests driving `JawShiftApp` through `egui_kittest` + `wgpu`.
 
 mod common;
 
-use bimax::{
-    app::{BimaxApp, Stage},
+use egui::{Key, Vec2, vec2};
+use egui_kittest::{Harness, kittest::Queryable};
+use jawshift::{
+    app::{JawShiftApp, Stage},
     commands::{Command, execute},
     error::CancellationToken,
     surfaces::make_surfaces,
 };
-use egui::{Key, Vec2, vec2};
-use egui_kittest::{Harness, kittest::Queryable};
 
 const SIZE: Vec2 = vec2(1280.0, 860.0);
 
-fn build_app_empty() -> Harness<'static, BimaxApp> {
+fn build_app_empty() -> Harness<'static, JawShiftApp> {
     let mut harness = Harness::builder()
         .with_size(SIZE)
         .wgpu()
-        .build_eframe(|cc| BimaxApp::new(cc, None));
+        .build_eframe(|cc| JawShiftApp::new(cc, None));
     harness.run_steps(4);
     harness
 }
 
-fn build_app_with_document(long_scenario: bool) -> Harness<'static, BimaxApp> {
+fn build_app_with_document(long_scenario: bool) -> Harness<'static, JawShiftApp> {
     let mut doc = common::make_document();
     if long_scenario {
         execute(
@@ -49,7 +49,7 @@ fn build_app_with_document(long_scenario: bool) -> Harness<'static, BimaxApp> {
         .with_size(SIZE)
         .wgpu()
         .build_eframe(move |cc| {
-            let mut app = BimaxApp::new(cc, None);
+            let mut app = JawShiftApp::new(cc, None);
             app.load_document_for_test(doc, meshes, counts);
             app
         });

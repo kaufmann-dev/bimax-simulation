@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use bimax::{
+use jawshift::{
     engine::default_cuts,
     geometry::{Geometry, default_planning_frame},
     model::{BoxRegion, CutGeometry, CutId, Document, Plane},
@@ -78,7 +78,7 @@ pub fn make_document() -> Document {
     doc
 }
 
-/// Creates a temp directory and configures `BIMAX_CACHE_DIR` for isolated cache testing.
+/// Creates a temp directory and configures `JAWSHIFT_CACHE_DIR` for isolated cache testing.
 pub fn isolated_tempdir() -> (TempDir, PathBuf) {
     let dir = TempDir::new().unwrap();
     let cache = dir.path().join("cache");

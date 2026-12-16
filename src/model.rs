@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
-    error::{BimaxError, Result},
+    error::{JawShiftError, Result},
     geometry::{Geometry, default_planning_frame, mat4_to_row_major},
 };
 
@@ -161,7 +161,9 @@ impl CutId {
             "modified-lefort3" => Ok(Self::ModifiedLefort3),
             "bsso" => Ok(Self::Bsso),
             "genio" => Ok(Self::Genio),
-            _ => Err(BimaxError::validation(format!("Unknown cut ID {value:?}."))),
+            _ => Err(JawShiftError::validation(format!(
+                "Unknown cut ID {value:?}."
+            ))),
         }
     }
 
@@ -341,7 +343,7 @@ impl MotionTarget {
             "lefort3" => Ok(Self::Lefort3),
             "modified-lefort2" => Ok(Self::ModifiedLefort2),
             "modified-lefort3" => Ok(Self::ModifiedLefort3),
-            _ => Err(BimaxError::validation("Unknown movement target.")),
+            _ => Err(JawShiftError::validation("Unknown movement target.")),
         }
     }
 }
@@ -402,7 +404,7 @@ impl ProximalId {
         match value {
             "left-proximal" => Ok(Self::Left),
             "right-proximal" => Ok(Self::Right),
-            _ => Err(BimaxError::validation(
+            _ => Err(JawShiftError::validation(
                 "Proximal targets support left-proximal and right-proximal only.",
             )),
         }
@@ -478,7 +480,7 @@ impl MeasurementKind {
             "midline" => Ok(Self::Midline),
             "paired" => Ok(Self::Paired),
             "ramus" => Ok(Self::Ramus),
-            _ => Err(BimaxError::validation(
+            _ => Err(JawShiftError::validation(
                 "Measurement kind must be midline, paired, or ramus.",
             )),
         }
@@ -651,7 +653,7 @@ pub struct FragmentDescriptor {
     pub cut_id: Option<String>,
 }
 
-/// Core BIMAX project document in memory.
+/// Core JawShift project document in memory.
 #[derive(Clone, Debug)]
 pub struct Document {
     pub geometry: Geometry,
@@ -743,7 +745,7 @@ impl Document {
         ids.sort_by_key(|id| id.level());
         for pair in ids.windows(2) {
             if pair[0].level() == pair[1].level() {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Select only one variant per Le Fort level.",
                 ));
             }

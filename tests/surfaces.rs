@@ -2,14 +2,14 @@
 
 use std::collections::BTreeMap;
 
-use bimax::{
+use glam::{DMat4, DVec3};
+use jawshift::{
     bvh::{Bvh, pick_scene},
     error::CancellationToken,
     geometry::Geometry,
     surface_cache::{read_meshes_binary, write_meshes_binary},
     surfaces::{decimate_mesh, make_surfaces},
 };
-use glam::{DMat4, DVec3};
 
 #[test]
 fn surface_nets_handles_boundary_objects_and_reflected_winding() {

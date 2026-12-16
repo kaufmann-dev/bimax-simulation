@@ -4,7 +4,8 @@ mod common;
 
 use std::{collections::BTreeMap, fs};
 
-use bimax::{
+use glam::DVec3;
+use jawshift::{
     aligners::{aligner_movements, export_aligner_movements, movements_toml, read_landmarks},
     commands::{Command, MovementUpdate, ProximalUpdate, RotationUpdate, execute},
     engine::fragment_transforms,
@@ -14,9 +15,8 @@ use bimax::{
     prepared::prepare_geometry,
     symmetry::{landmark_results, measurement_results},
 };
-use glam::DVec3;
 
-fn accept_active(doc: &mut bimax::model::Document) {
+fn accept_active(doc: &mut jawshift::model::Document) {
     let cancel = CancellationToken::new();
     let prepared = prepare_geometry(doc, None, &cancel).unwrap();
     doc.fragments = Some(prepared.fragments.clone());

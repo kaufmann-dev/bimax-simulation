@@ -471,7 +471,7 @@ impl SliceView {
         let image = ColorImage::new([w, h], pixels);
         let handle = self.texture.get_or_insert_with(|| {
             ctx.load_texture(
-                format!("bimax-slice-{}", self.orientation),
+                format!("jawshift-slice-{}", self.orientation),
                 image.clone(),
                 TextureOptions::NEAREST,
             )

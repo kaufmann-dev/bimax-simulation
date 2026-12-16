@@ -1,4 +1,4 @@
-//! BIMAX: binary-volume 3D jaw movement simulator and headless planning CLI.
+//! JawShift: binary-volume 3D jaw movement simulator and headless planning CLI.
 
 pub mod aligners;
 pub mod app;

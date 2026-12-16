@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::{
     engine::fragment_transforms,
-    error::{BimaxError, Result},
+    error::{JawShiftError, Result},
     model::{Document, Measurement, MeasurementKind},
 };
 
@@ -55,12 +55,12 @@ pub fn validate_definition(doc: &Document, definition: &Measurement) -> Result<(
     let expected_roles: BTreeSet<&str> = definition.kind.roles().iter().copied().collect();
     let actual_roles: BTreeSet<&str> = definition.landmarks.keys().map(String::as_str).collect();
     if actual_roles != expected_roles {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Measurement landmarks must match the named roles for midline, paired or ramus.",
         ));
     }
     if doc.symmetry_right.is_none() {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Set an explicit project symmetry reference plane before defining measurements.",
         ));
     }
@@ -77,12 +77,12 @@ pub fn validate_definition(doc: &Document, definition: &Measurement) -> Result<(
     let mut values: BTreeMap<&str, DVec3> = BTreeMap::new();
     for (role, landmark_name) in &definition.landmarks {
         let Some(&item) = named.get(landmark_name.as_str()) else {
-            return Err(BimaxError::validation(format!(
+            return Err(JawShiftError::validation(format!(
                 "Missing measurement landmark {landmark_name:?}. Update or remove the definition explicitly."
             )));
         };
         if !allowed.contains(&item.fragment) {
-            return Err(BimaxError::validation(format!(
+            return Err(JawShiftError::validation(format!(
                 "Landmark {landmark_name:?} references an unavailable or unsuitable fragment. Update it explicitly."
             )));
         }
@@ -90,7 +90,7 @@ pub fn validate_definition(doc: &Document, definition: &Measurement) -> Result<(
             let side = role.split('_').next().unwrap_or("");
             let expected_prox = format!("{side}-proximal");
             if item.fragment != "mandible" && item.fragment != expected_prox {
-                return Err(BimaxError::validation(format!(
+                return Err(JawShiftError::validation(format!(
                     "Ramus landmark {landmark_name:?} must be attached to the {side} proximal segment or distal mandible."
                 )));
             }
@@ -101,7 +101,7 @@ pub fn validate_definition(doc: &Document, definition: &Measurement) -> Result<(
     if definition.kind == MeasurementKind::Paired
         && (values["left"] - values["right"]).length() < 1e-8
     {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Paired landmarks must be distinct; the points coincide.",
         ));
     }
@@ -157,12 +157,12 @@ pub fn landmark_results(doc: &Document) -> Result<Vec<LandmarkResult>> {
 
 fn inclinations(vector: DVec3, side: &str) -> Result<(f64, f64)> {
     if vector.length() < 1e-8 {
-        return Err(BimaxError::validation(format!(
+        return Err(JawShiftError::validation(format!(
             "The {side} condyle and jaw-angle points coincide."
         )));
     }
     if vector.x.hypot(vector.z) < 1e-8 || vector.y.hypot(vector.z) < 1e-8 {
-        return Err(BimaxError::validation(format!(
+        return Err(JawShiftError::validation(format!(
             "The {side} ramus has an undefined frontal or sagittal projection."
         )));
     }
@@ -188,7 +188,7 @@ fn evaluate(
             let left = points["left"];
             let right = points["right"];
             if (left - right).length() < 1e-8 {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "The moved paired landmarks coincide.",
                 ));
             }
@@ -223,7 +223,7 @@ pub fn measurement_results(doc: &Document) -> Result<BTreeMap<String, Measuremen
         let outcome = (|| -> Result<(BTreeMap<String, f64>, BTreeMap<String, f64>)> {
             validate_definition(doc, def)?;
             let right_ref = doc.symmetry_right.ok_or_else(|| {
-                BimaxError::validation(
+                JawShiftError::validation(
                     "Set an explicit project symmetry reference plane before defining measurements.",
                 )
             })?;
@@ -231,10 +231,10 @@ pub fn measurement_results(doc: &Document) -> Result<BTreeMap<String, Measuremen
             let mut moved_pts = BTreeMap::new();
             for (role, l_name) in &def.landmarks {
                 let entry = by_name.get(l_name.as_str()).ok_or_else(|| {
-                    BimaxError::validation(format!("Missing measurement landmark {l_name:?}."))
+                    JawShiftError::validation(format!("Missing measurement landmark {l_name:?}."))
                 })?;
                 let moved = entry.moved.ok_or_else(|| {
-                    BimaxError::validation(
+                    JawShiftError::validation(
                         entry
                             .error
                             .clone()

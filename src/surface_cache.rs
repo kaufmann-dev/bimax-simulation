@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 
 use crate::{
-    error::{BimaxError, CancellationToken, Progress, Result, report},
+    error::{CancellationToken, JawShiftError, Progress, Result, report},
     geometry::Geometry,
     model::{hex_encode, is_valid_sha256_hex},
     surfaces::{self, DISPLAY_ERROR_VOXEL_FRACTION, DISPLAY_TRIANGLE_TARGET, Mesh},
@@ -21,11 +21,11 @@ use crate::{
 
 pub const ALGORITHM_VERSION: u32 = 2;
 pub const CACHE_BYTES: u64 = 512 * 1024 * 1024;
-const MAGIC: &[u8; 5] = b"BMXS\x01";
+const MAGIC: &[u8; 5] = b"JAWS\x01";
 
-/// Resolves the cross-platform base cache directory (honoring `BIMAX_CACHE_DIR` or `XDG_CACHE_HOME`).
+/// Resolves the cross-platform base cache directory (honoring `JAWSHIFT_CACHE_DIR` or `XDG_CACHE_HOME`).
 pub fn cache_base_dir() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("BIMAX_CACHE_DIR")
+    if let Some(dir) = std::env::var_os("JAWSHIFT_CACHE_DIR")
         && !dir.is_empty()
     {
         return Ok(PathBuf::from(dir));
@@ -33,11 +33,11 @@ pub fn cache_base_dir() -> Result<PathBuf> {
     if let Some(xdg) = std::env::var_os("XDG_CACHE_HOME") {
         let p = PathBuf::from(xdg);
         if p.is_absolute() {
-            return Ok(p.join("bimax"));
+            return Ok(p.join("jawshift"));
         }
     }
-    let dirs = ProjectDirs::from("dev", "kaufmann", "bimax")
-        .ok_or_else(|| BimaxError::validation("Could not resolve a user cache directory."))?;
+    let dirs = ProjectDirs::from("dev", "kaufmann", "jawshift")
+        .ok_or_else(|| JawShiftError::validation("Could not resolve a user cache directory."))?;
     Ok(dirs.cache_dir().to_path_buf())
 }
 
@@ -51,7 +51,7 @@ pub fn ensure_private_dir(path: &Path) -> Result<()> {
     if let Ok(meta) = fs::symlink_metadata(path)
         && meta.file_type().is_symlink()
     {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "The cache directory must not be a symlink.",
         ));
     }
@@ -104,7 +104,7 @@ pub fn write_meshes_binary<W: Write>(mut writer: W, meshes: &BTreeMap<u8, Mesh>)
         }
     }
     if payload.len() as u64 > CACHE_BYTES {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Cached display mesh exceeds size limit.",
         ));
     }
@@ -120,32 +120,32 @@ pub fn read_meshes_binary<R: Read>(reader: R, max_bytes: u64) -> Result<BTreeMap
         .take(max_bytes.saturating_add(1))
         .read_to_end(&mut raw)?;
     if raw.len() as u64 > max_bytes || raw.len() < MAGIC.len() + 4 + 32 {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Invalid or oversized display cache entry.",
         ));
     }
     let split = raw.len() - 32;
     let (payload, stored_hash) = raw.split_at(split);
     if Sha256::digest(payload).as_slice() != stored_hash {
-        return Err(BimaxError::validation("Corrupt display cache checksum."));
+        return Err(JawShiftError::validation("Corrupt display cache checksum."));
     }
     if &payload[..MAGIC.len()] != MAGIC {
-        return Err(BimaxError::validation("Invalid display cache header."));
+        return Err(JawShiftError::validation("Invalid display cache header."));
     }
     let mut pos = MAGIC.len();
     let count = read_u32(payload, &mut pos)? as usize;
     if count > 16 {
-        return Err(BimaxError::validation("Unexpected mesh count in cache."));
+        return Err(JawShiftError::validation("Unexpected mesh count in cache."));
     }
     let mut meshes = BTreeMap::new();
     for _ in 0..count {
         if pos >= payload.len() {
-            return Err(BimaxError::validation("Truncated display cache entry."));
+            return Err(JawShiftError::validation("Truncated display cache entry."));
         }
         let label = payload[pos];
         pos += 1;
         if !(1..=10).contains(&label) || meshes.contains_key(&label) {
-            return Err(BimaxError::validation("Invalid label in display cache."));
+            return Err(JawShiftError::validation("Invalid label in display cache."));
         }
         let n_verts = read_u32(payload, &mut pos)? as usize;
         let n_faces = read_u32(payload, &mut pos)? as usize;
@@ -161,14 +161,16 @@ pub fn read_meshes_binary<R: Read>(reader: R, max_bytes: u64) -> Result<BTreeMap
         meshes.insert(label, mesh);
     }
     if pos != payload.len() {
-        return Err(BimaxError::validation("Trailing bytes in display cache."));
+        return Err(JawShiftError::validation(
+            "Trailing bytes in display cache.",
+        ));
     }
     Ok(meshes)
 }
 
 fn read_u32(buf: &[u8], pos: &mut usize) -> Result<u32> {
     if *pos + 4 > buf.len() {
-        return Err(BimaxError::validation("Truncated binary cache."));
+        return Err(JawShiftError::validation("Truncated binary cache."));
     }
     let val = u32::from_le_bytes(buf[*pos..*pos + 4].try_into().unwrap());
     *pos += 4;
@@ -178,9 +180,9 @@ fn read_u32(buf: &[u8], pos: &mut usize) -> Result<u32> {
 fn read_vec3_f32(buf: &[u8], pos: &mut usize, count: usize) -> Result<Vec<[f32; 3]>> {
     let byte_len = count
         .checked_mul(12)
-        .ok_or_else(|| BimaxError::validation("Oversized mesh array."))?;
+        .ok_or_else(|| JawShiftError::validation("Oversized mesh array."))?;
     if *pos + byte_len > buf.len() {
-        return Err(BimaxError::validation("Truncated mesh array."));
+        return Err(JawShiftError::validation("Truncated mesh array."));
     }
     let mut out = Vec::with_capacity(count);
     for chunk in buf[*pos..*pos + byte_len].chunks_exact(12) {
@@ -197,9 +199,9 @@ fn read_vec3_f32(buf: &[u8], pos: &mut usize, count: usize) -> Result<Vec<[f32; 
 fn read_vec3_u32(buf: &[u8], pos: &mut usize, count: usize) -> Result<Vec<[u32; 3]>> {
     let byte_len = count
         .checked_mul(12)
-        .ok_or_else(|| BimaxError::validation("Oversized face array."))?;
+        .ok_or_else(|| JawShiftError::validation("Oversized face array."))?;
     if *pos + byte_len > buf.len() {
-        return Err(BimaxError::validation("Truncated face array."));
+        return Err(JawShiftError::validation("Truncated face array."));
     }
     let mut out = Vec::with_capacity(count);
     for chunk in buf[*pos..*pos + byte_len].chunks_exact(12) {
@@ -228,7 +230,7 @@ fn prune_cache(dir: &Path, limit: u64) {
         }
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if let Some(stem) = name.strip_suffix(".bmxs")
+        if let Some(stem) = name.strip_suffix(".jaws")
             && is_valid_sha256_hex(stem)
         {
             let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
@@ -256,7 +258,7 @@ pub fn cached_surfaces(
 ) -> Result<BTreeMap<u8, Mesh>> {
     let cache_path = surfaces_dir()
         .ok()
-        .map(|dir| dir.join(format!("{}.bmxs", surface_cache_key(labels, geometry))));
+        .map(|dir| dir.join(format!("{}.jaws", surface_cache_key(labels, geometry))));
 
     if let Some(path) = &cache_path {
         report(progress, 0.0, "Checking local display cache");
@@ -281,7 +283,7 @@ pub fn cached_surfaces(
             let write_ok = {
                 let mut writer = BufWriter::new(&mut tmp);
                 write_meshes_binary(&mut writer, &meshes)
-                    .and_then(|()| writer.flush().map_err(BimaxError::from))
+                    .and_then(|()| writer.flush().map_err(JawShiftError::from))
             };
             if write_ok.is_ok() && tmp.persist(path).is_ok() {
                 prune_cache(parent, CACHE_BYTES);

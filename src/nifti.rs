@@ -11,7 +11,8 @@ use glam::{DMat3, DVec3};
 
 use crate::{
     error::{
-        BimaxError, CancellationToken, MEMORY_BUDGET, Progress, Result, checked_voxel_count, report,
+        CancellationToken, JawShiftError, MEMORY_BUDGET, Progress, Result, checked_voxel_count,
+        report,
     },
     geometry::{Geometry, mat3_approx_eq, mat3_elem, mat3_to_row_major},
 };
@@ -137,13 +138,13 @@ impl ScalarType {
             1024 => (Self::I64, 64),
             1280 => (Self::U64, 64),
             _ => {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "The input must be a scalar real-valued binary bone mask.",
                 ));
             }
         };
         if bitpix != expected_bits {
-            return Err(BimaxError::validation(format!(
+            return Err(JawShiftError::validation(format!(
                 "Invalid NIfTI bitpix {bitpix} for datatype {datatype}."
             )));
         }
@@ -189,7 +190,7 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<ParsedNifti> {
     let mut size_bytes = [0u8; 4];
     reader
         .read_exact(&mut size_bytes)
-        .map_err(|_| BimaxError::validation("The NIfTI header is truncated or unreadable."))?;
+        .map_err(|_| JawShiftError::validation("The NIfTI header is truncated or unreadable."))?;
     let le = i32::from_le_bytes(size_bytes);
     let be = i32::from_be_bytes(size_bytes);
     let (endian, header_size) = if le == NIFTI_1_HEADER_SIZE as i32 {
@@ -201,14 +202,14 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<ParsedNifti> {
     } else if be == NIFTI_2_HEADER_SIZE as i32 {
         (Endian::Big, NIFTI_2_HEADER_SIZE)
     } else {
-        return Err(BimaxError::validation("Unrecognized NIfTI header size."));
+        return Err(JawShiftError::validation("Unrecognized NIfTI header size."));
     };
 
     let mut header = vec![0u8; header_size];
     header[..4].copy_from_slice(&size_bytes);
     reader
         .read_exact(&mut header[4..])
-        .map_err(|_| BimaxError::validation("The NIfTI header is truncated."))?;
+        .map_err(|_| JawShiftError::validation("The NIfTI header is truncated."))?;
 
     let (
         dims,
@@ -225,7 +226,7 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<ParsedNifti> {
         srow,
     ) = if header_size == NIFTI_1_HEADER_SIZE {
         if header[344..348] != NIFTI_1_MAGIC {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Import a single-file .nii or .nii.gz NIfTI volume.",
             ));
         }
@@ -236,7 +237,7 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<ParsedNifti> {
             std::array::from_fn::<f64, 8, _>(|i| f64::from(endian.f32(&header, 76 + i * 4)));
         let vox_offset_f = f64::from(endian.f32(&header, 108));
         if !vox_offset_f.is_finite() || vox_offset_f < NIFTI_1_HEADER_SIZE as f64 {
-            return Err(BimaxError::validation("Invalid NIfTI voxel offset."));
+            return Err(JawShiftError::validation("Invalid NIfTI voxel offset."));
         }
         let scl_slope = f64::from(endian.f32(&header, 112));
         let scl_inter = f64::from(endian.f32(&header, 116));
@@ -273,7 +274,7 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<ParsedNifti> {
         )
     } else {
         if header[4..12] != NIFTI_2_MAGIC {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Import a single-file .nii or .nii.gz NIfTI volume.",
             ));
         }
@@ -283,7 +284,7 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<ParsedNifti> {
         let pixdim = std::array::from_fn::<f64, 8, _>(|i| endian.f64(&header, 104 + i * 8));
         let vox_offset_i = endian.i64(&header, 168);
         if vox_offset_i < NIFTI_2_HEADER_SIZE as i64 {
-            return Err(BimaxError::validation("Invalid NIfTI-2 voxel offset."));
+            return Err(JawShiftError::validation("Invalid NIfTI-2 voxel offset."));
         }
         let scl_slope = endian.f64(&header, 176);
         let scl_inter = endian.f64(&header, 184);
@@ -321,7 +322,7 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<ParsedNifti> {
     };
 
     if !scl_slope.is_finite() || !scl_inter.is_finite() {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "The input has nonfinite NIfTI intensity scaling.",
         ));
     }
@@ -330,16 +331,16 @@ fn parse_header<R: Read>(reader: &mut R) -> Result<ParsedNifti> {
     let trailing_scalar = (4..=7).all(|axis| axis as i64 > ndim || dims[axis] <= 1);
     if !(3..=7).contains(&ndim) || !trailing_scalar || dims[1] <= 0 || dims[2] <= 0 || dims[3] <= 0
     {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "The input must be one scalar three-dimensional NIfTI volume.",
         ));
     }
     let nx = usize::try_from(dims[1])
-        .map_err(|_| BimaxError::validation("Volume dimensions are too large."))?;
+        .map_err(|_| JawShiftError::validation("Volume dimensions are too large."))?;
     let ny = usize::try_from(dims[2])
-        .map_err(|_| BimaxError::validation("Volume dimensions are too large."))?;
+        .map_err(|_| JawShiftError::validation("Volume dimensions are too large."))?;
     let nz = usize::try_from(dims[3])
-        .map_err(|_| BimaxError::validation("Volume dimensions are too large."))?;
+        .map_err(|_| JawShiftError::validation("Volume dimensions are too large."))?;
     let shape = [nz, ny, nx];
     checked_voxel_count(shape)?;
 
@@ -377,7 +378,7 @@ fn choose_ras_affine(
         return Ok(qmat);
     }
     if sform_code > 0 {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "The input has invalid physical geometry.",
         ));
     }
@@ -493,7 +494,7 @@ fn geometry_from_ras_affine(shape: [usize; 3], ras: [[f64; 4]; 3]) -> Result<Geo
     ];
     let spacing = [cols[0].length(), cols[1].length(), cols[2].length()];
     if spacing.iter().any(|&s| !s.is_finite() || s <= 0.0) {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "The input has invalid physical geometry.",
         ));
     }
@@ -509,13 +510,13 @@ fn geometry_from_ras_affine(shape: [usize; 3], ras: [[f64; 4]; 3]) -> Result<Geo
 fn skip_to_payload<R: Read>(reader: &mut R, already_read: usize, vox_offset: u64) -> Result<()> {
     let skip = vox_offset
         .checked_sub(already_read as u64)
-        .ok_or_else(|| BimaxError::validation("Invalid NIfTI voxel offset."))?;
+        .ok_or_else(|| JawShiftError::validation("Invalid NIfTI voxel offset."))?;
     let mut remaining = skip;
     let mut scratch = [0u8; 4096];
     while remaining > 0 {
         let take = (remaining as usize).min(scratch.len());
         reader.read_exact(&mut scratch[..take]).map_err(|_| {
-            BimaxError::validation("The NIfTI header/extension payload is truncated.")
+            JawShiftError::validation("The NIfTI header/extension payload is truncated.")
         })?;
         remaining -= take as u64;
     }
@@ -531,7 +532,7 @@ fn read_binary_from_reader<R: Read>(
     let parsed = parse_header(reader)?;
     let count = parsed.geometry.voxel_count();
     if (count as u64).saturating_mul(12) > MEMORY_BUDGET {
-        return Err(BimaxError::memory(
+        return Err(JawShiftError::memory(
             "This volume exceeds the 16 GiB memory budget. Crop it before import.",
         ));
     }
@@ -552,7 +553,7 @@ fn read_binary_from_reader<R: Read>(
         let slice = &mut buf[..take * item_size];
         reader
             .read_exact(slice)
-            .map_err(|_| BimaxError::validation("The NIfTI voxel payload is truncated."))?;
+            .map_err(|_| JawShiftError::validation("The NIfTI voxel payload is truncated."))?;
 
         if parsed.scalar == ScalarType::U8 && !use_scaling {
             for (dst, &byte) in output[offset..offset + take].iter_mut().zip(slice.iter()) {
@@ -563,7 +564,7 @@ fn read_binary_from_reader<R: Read>(
                         has_bone = true;
                     }
                     _ => {
-                        return Err(BimaxError::validation(
+                        return Err(JawShiftError::validation(
                             "The input must contain only background 0 and bone 1. \
                              Convert the intensity scan or labeled volume to a binary bone mask first.",
                         ));
@@ -576,7 +577,7 @@ fn read_binary_from_reader<R: Read>(
                     .scalar
                     .read_f64(&slice[i * item_size..(i + 1) * item_size], parsed.endian);
                 if !raw.is_finite() {
-                    return Err(BimaxError::validation(
+                    return Err(JawShiftError::validation(
                         "The input must contain only background 0 and bone 1; nonfinite voxels are invalid.",
                     ));
                 }
@@ -591,7 +592,7 @@ fn read_binary_from_reader<R: Read>(
                     *dst = 1;
                     has_bone = true;
                 } else {
-                    return Err(BimaxError::validation(
+                    return Err(JawShiftError::validation(
                         "The input must contain only background 0 and bone 1. \
                          Convert the intensity scan or labeled volume to a binary bone mask first.",
                     ));
@@ -608,7 +609,7 @@ fn read_binary_from_reader<R: Read>(
     }
 
     if !has_bone {
-        return Err(BimaxError::validation("The bone mask is empty."));
+        return Err(JawShiftError::validation("The bone mask is empty."));
     }
     Ok((parsed.geometry, output))
 }
@@ -625,7 +626,7 @@ pub fn read_binary_nifti(
         .unwrap_or("")
         .to_ascii_lowercase();
     if !lower.ends_with(".nii") && !lower.ends_with(".nii.gz") {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Import a binary bone mask in .nii or .nii.gz format.",
         ));
     }
@@ -651,12 +652,12 @@ pub fn read_u8_nifti_gz_from_reader<R: Read>(
         || parsed.geometry.shape != expected.shape
         || (parsed.scl_slope != 0.0 && (parsed.scl_slope != 1.0 || parsed.scl_inter != 0.0))
     {
-        return Err(BimaxError::validation(format!(
+        return Err(JawShiftError::validation(format!(
             "{label} has unexpected dimensions or pixel type."
         )));
     }
     if !parsed.geometry.approx_eq(expected) {
-        return Err(BimaxError::validation(format!(
+        return Err(JawShiftError::validation(format!(
             "{label} geometry does not match project metadata."
         )));
     }
@@ -665,7 +666,7 @@ pub fn read_u8_nifti_gz_from_reader<R: Read>(
     let mut data = vec![0u8; count];
     decoder
         .read_exact(&mut data)
-        .map_err(|_| BimaxError::validation(format!("{label} voxel payload is truncated.")))?;
+        .map_err(|_| JawShiftError::validation(format!("{label} voxel payload is truncated.")))?;
     Ok(data)
 }
 
@@ -687,7 +688,7 @@ pub fn write_u8_nifti_gz_to_writer<W: Write>(
     geometry.validate()?;
     let count = geometry.voxel_count();
     if data.len() != count {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Volume byte count does not match geometry dimensions.",
         ));
     }
@@ -704,11 +705,11 @@ pub fn write_u8_nifti_gz_to_writer<W: Write>(
 fn build_nifti1_header(geometry: &Geometry) -> Result<[u8; NIFTI_1_HEADER_SIZE]> {
     let mut h = [0u8; NIFTI_1_HEADER_SIZE];
     let nx = i16::try_from(geometry.shape[2])
-        .map_err(|_| BimaxError::validation("Dimension exceeds NIfTI-1 limit (32767)."))?;
+        .map_err(|_| JawShiftError::validation("Dimension exceeds NIfTI-1 limit (32767)."))?;
     let ny = i16::try_from(geometry.shape[1])
-        .map_err(|_| BimaxError::validation("Dimension exceeds NIfTI-1 limit (32767)."))?;
+        .map_err(|_| JawShiftError::validation("Dimension exceeds NIfTI-1 limit (32767)."))?;
     let nz = i16::try_from(geometry.shape[0])
-        .map_err(|_| BimaxError::validation("Dimension exceeds NIfTI-1 limit (32767)."))?;
+        .map_err(|_| JawShiftError::validation("Dimension exceeds NIfTI-1 limit (32767)."))?;
 
     h[0..4].copy_from_slice(&(NIFTI_1_HEADER_SIZE as i32).to_le_bytes());
     // dim[0..8]

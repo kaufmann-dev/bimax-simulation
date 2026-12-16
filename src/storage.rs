@@ -1,4 +1,4 @@
-//! Version 6 portable `.bimax` projects and physical-space fragment labelmap exports.
+//! Version 6 portable `.jawshift` projects and physical-space fragment labelmap exports.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -20,7 +20,7 @@ use crate::{
         fragment_labels_at_points, fragment_transforms, motion_matrix, required_fragment_labels,
         validate_cut, validate_fragment_preview, validate_name,
     },
-    error::{BimaxError, CancellationToken, MAX_VOXELS, Progress, Result},
+    error::{CancellationToken, JawShiftError, MAX_VOXELS, Progress, Result},
     geometry::{Geometry, mat4_from_row_major, mat4_to_row_major, validate_frame, validate_vec3},
     model::{
         ArtifactKind, ArtifactRef, Cut, CutId, CutKind, Document, Motion, MotionTarget, ProximalId,
@@ -113,7 +113,7 @@ struct ProjectMetadata {
 
 fn build_metadata(doc: &Document) -> ProjectMetadata {
     ProjectMetadata {
-        format: "bimax".into(),
+        format: "jawshift".into(),
         version: PROJECT_VERSION,
         geometry: doc.geometry.clone(),
         frame: mat4_to_row_major(doc.frame),
@@ -144,22 +144,22 @@ fn build_metadata(doc: &Document) -> ProjectMetadata {
 }
 
 fn validate_metadata(meta: &ProjectMetadata) -> Result<()> {
-    if meta.format != "bimax" || meta.version != PROJECT_VERSION {
-        return Err(BimaxError::validation(format!(
-            "Open a version {PROJECT_VERSION} BIMAX project; older project formats are unsupported."
+    if meta.format != "jawshift" || meta.version != PROJECT_VERSION {
+        return Err(JawShiftError::validation(format!(
+            "Open a version {PROJECT_VERSION} JawShift project; older project formats are unsupported."
         )));
     }
     meta.geometry.validate()?;
     if let Some(sr) = meta.symmetry_right
         && !sr.is_finite()
     {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Symmetry reference Right offset must be finite.",
         ));
     }
     validate_vec3(meta.view_angles, "Whole-skull orientation")?;
     if meta.view_angles.iter().any(|&a| a.abs() > 180.0) {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Whole-skull orientation must be between -180 and 180 degrees.",
         ));
     }
@@ -169,7 +169,7 @@ fn validate_metadata(meta: &ProjectMetadata) -> Result<()> {
     if meta.cuts.len() != CutId::ALL.len()
         || !CutId::ALL.iter().all(|id| meta.cuts.contains_key(id))
     {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "A project needs exactly seven reusable cut definitions.",
         ));
     }
@@ -193,7 +193,7 @@ fn validate_metadata(meta: &ProjectMetadata) -> Result<()> {
 
     for (&id, cut) in &meta.cuts {
         if !validate_name(&cut.name) || cut.kind != id.kind() || cut.level != id.level() {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Invalid shared cut identity or review state.",
             ));
         }
@@ -208,40 +208,40 @@ fn validate_metadata(meta: &ProjectMetadata) -> Result<()> {
         };
         for (fid, &pt) in &cut.confirmations {
             if !required.contains(fid) {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Unknown fragment confirmation identity.",
                 ));
             }
             validate_vec3(pt, "Fragment confirmation")?;
         }
         if cut.accepted && !required.iter().all(|r| cut.confirmations.contains_key(r)) {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Accepted cuts need confirmation points for every required fragment.",
             ));
         }
     }
 
     if meta.scenarios.is_empty() || meta.scenarios.len() > MAX_SCENARIOS {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "A project needs between 1 and 256 movement scenarios.",
         ));
     }
     for (name, scenario) in meta.scenarios.iter() {
         if !validate_name(name) {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Scenario names must contain 1–256 non-blank characters.",
             ));
         }
         let unique_cuts: BTreeSet<CutId> = scenario.cut_ids.iter().copied().collect();
         if unique_cuts.len() != scenario.cut_ids.len() {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Scenario cut list contains duplicate cuts.",
             ));
         }
         let mut levels = BTreeSet::new();
         for &cid in &scenario.cut_ids {
             if cid.kind() == CutKind::Lefort && !levels.insert(cid.level()) {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Select only one variant per Le Fort level.",
                 ));
             }
@@ -251,7 +251,7 @@ fn validate_metadata(meta: &ProjectMetadata) -> Result<()> {
                 .iter()
                 .all(|t| scenario.motions.contains_key(t))
         {
-            return Err(BimaxError::validation("Invalid movement parameters."));
+            return Err(JawShiftError::validation("Invalid movement parameters."));
         }
         for motion in scenario.motions.values() {
             motion_matrix(motion)?;
@@ -261,7 +261,7 @@ fn validate_metadata(meta: &ProjectMetadata) -> Result<()> {
                 .iter()
                 .all(|p| scenario.proximal_rotations.contains_key(p))
         {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "A scenario requires left and right proximal rotation controls.",
             ));
         }
@@ -294,17 +294,17 @@ fn validate_metadata(meta: &ProjectMetadata) -> Result<()> {
         let mut seen_landmarks = BTreeSet::new();
         for lm in &scenario.landmarks {
             if !validate_name(&lm.name) || !active_ids.contains(&lm.fragment) {
-                return Err(BimaxError::validation("Invalid scenario landmark."));
+                return Err(JawShiftError::validation("Invalid scenario landmark."));
             }
             validate_vec3(lm.point, "Landmark point")?;
             if !seen_landmarks.insert(lm.name.as_str()) {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Landmark names must be unique within each scenario.",
                 ));
             }
         }
         if scenario.measurements.len() > MAX_SCENARIOS {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Scenario measurement definitions must contain at most 256 entries.",
             ));
         }
@@ -330,7 +330,7 @@ fn validate_metadata(meta: &ProjectMetadata) -> Result<()> {
                     .iter()
                     .any(|(r, l)| !validate_name(r) || !validate_name(l))
             {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Invalid named measurement definition.",
                 ));
             }
@@ -339,20 +339,20 @@ fn validate_metadata(meta: &ProjectMetadata) -> Result<()> {
     }
 
     if !meta.scenarios.contains_key(&meta.active_scenario) {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Active scenario is missing from the project.",
         ));
     }
     if meta.reviews.len() > 1024 {
-        return Err(BimaxError::validation("Invalid combination reviews."));
+        return Err(JawShiftError::validation("Invalid combination reviews."));
     }
     for (key, review) in &meta.reviews {
         if !is_valid_sha256_hex(key) {
-            return Err(BimaxError::validation("Invalid combination review."));
+            return Err(JawShiftError::validation("Invalid combination review."));
         }
         for (fid, &pt) in &review.confirmations {
             if !all_fragment_ids.contains(fid) {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Unknown fragment confirmation identity.",
                 ));
             }
@@ -360,18 +360,20 @@ fn validate_metadata(meta: &ProjectMetadata) -> Result<()> {
         }
     }
     if meta.artifacts.len() > 1024 {
-        return Err(BimaxError::validation("Invalid prepared geometry index."));
+        return Err(JawShiftError::validation(
+            "Invalid prepared geometry index.",
+        ));
     }
     for (key, art) in &meta.artifacts {
         if !is_valid_sha256_hex(key) || !is_valid_sha256_hex(&art.digest) {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Invalid prepared geometry reference.",
             ));
         }
     }
     let expected_vols: Vec<String> = VOLUMES.iter().map(|s| (*s).to_string()).collect();
     if meta.volumes != expected_vols {
-        return Err(BimaxError::validation("Invalid volume list."));
+        return Err(JawShiftError::validation("Invalid volume list."));
     }
     Ok(())
 }
@@ -383,25 +385,25 @@ fn validate_arrays(doc: &mut Document) -> Result<()> {
         || doc.seeds.len() != total
         || doc.barriers.len() != total
     {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Volume array sizes do not match the project geometry.",
         ));
     }
     if let Some(fragments) = &doc.fragments {
         if fragments.len() != total {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Fragment volume size does not match the project geometry.",
             ));
         }
         let accepted = doc.cuts_accepted();
         let config_key = doc.configuration_key()?;
         if !accepted || doc.fragments_key.as_deref() != Some(config_key.as_str()) {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Active fragments are stale or unreviewed; rebuild and review the selected cuts.",
             ));
         }
     } else if doc.fragments_key.is_some() {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Fragment geometry key exists without active geometry.",
         ));
     }
@@ -419,41 +421,41 @@ fn validate_arrays(doc: &mut Document) -> Result<()> {
         let seed = doc.seeds[i];
         let bar = doc.barriers[i];
         if s > 1 {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Source must be a binary bone mask containing only 0 and 1.",
             ));
         }
         let bone = s != 0;
         any_bone |= bone;
         if a > 4 || (a != 0) != bone {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Anatomical labels must preserve every source foreground voxel.",
             ));
         }
         if reviewed && a == 1 {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Assign all bone to anatomy or explicitly exclude it before accepting cuts.",
             ));
         }
         if seed > 4 || seed == 1 || (seed != 0 && !bone) {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Seeds must be 0, 2, 3 or 4 and lie inside source bone.",
             ));
         }
         if bar > 1 || (bar != 0 && !bone) {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Barriers must be binary and lie inside source bone.",
             ));
         }
         if let Some(fragments) = &doc.fragments {
             let l = fragments[i] as usize;
             if l > max_label || (l != 0) != bone {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Fragment labels must preserve every source foreground voxel.",
                 ));
             }
             if parents[l] != a {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Fragment ownership does not match its anatomical parent; rebuild cuts.",
                 ));
             }
@@ -463,7 +465,7 @@ fn validate_arrays(doc: &mut Document) -> Result<()> {
     }
 
     if !any_bone {
-        return Err(BimaxError::validation("Source bone mask is empty."));
+        return Err(JawShiftError::validation("Source bone mask is empty."));
     }
     if let Some(fragments) = doc.fragments.clone() {
         validate_fragment_preview(doc, &fragments, &frag_counts, &anat_counts)?;
@@ -487,7 +489,7 @@ pub fn validate_reviews(doc: &mut Document) -> Result<()> {
             let mut points = Vec::with_capacity(required.len());
             for &label in &required {
                 let Some(&pt) = cut.confirmations.get(&descriptors[&label].id) else {
-                    return Err(BimaxError::validation(format!(
+                    return Err(JawShiftError::validation(format!(
                         "Accepted cut '{}' needs confirmation points.",
                         cut.name
                     )));
@@ -497,7 +499,7 @@ pub fn validate_reviews(doc: &mut Document) -> Result<()> {
             let actual = sample_cut_labels(doc, cut_id, &points)
                 .or_else(|_| fragment_labels_at_points(doc, &points))?;
             if actual != required {
-                return Err(BimaxError::validation(format!(
+                return Err(JawShiftError::validation(format!(
                     "Accepted cut '{}' has confirmation points outside its fragments.",
                     cut.name
                 )));
@@ -522,7 +524,7 @@ pub fn validate_reviews(doc: &mut Document) -> Result<()> {
             let mut points = Vec::with_capacity(required.len());
             for &label in &required {
                 let Some(&pt) = confirmations.get(&descriptors[&label].id) else {
-                    return Err(BimaxError::validation(format!(
+                    return Err(JawShiftError::validation(format!(
                         "Accepted scenario '{name}' needs confirmation points for every required fragment."
                     )));
                 };
@@ -534,7 +536,7 @@ pub fn validate_reviews(doc: &mut Document) -> Result<()> {
             let actual =
                 sample_labels(doc, &points).or_else(|_| fragment_labels_at_points(doc, &points))?;
             if actual != required {
-                return Err(BimaxError::validation(format!(
+                return Err(JawShiftError::validation(format!(
                     "Accepted scenario '{name}' has confirmation points outside its fragments."
                 )));
             }
@@ -545,7 +547,7 @@ pub fn validate_reviews(doc: &mut Document) -> Result<()> {
     check_scenarios
 }
 
-/// Saves a portable version-6 `.bimax` project atomically with optimistic conflict detection.
+/// Saves a portable version-6 `.jawshift` project atomically with optimistic conflict detection.
 pub fn save_project(
     doc: &mut Document,
     path: &Path,
@@ -559,26 +561,26 @@ pub fn save_project(
     } else {
         std::env::current_dir()?.join(path)
     };
-    let has_bimax_ext = destination
+    let has_jawshift_ext = destination
         .extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("bimax"));
-    if !has_bimax_ext {
-        return Err(BimaxError::validation(
-            "Choose a regular .bimax project filename.",
+        .is_some_and(|e| e.eq_ignore_ascii_case("jawshift"));
+    if !has_jawshift_ext {
+        return Err(JawShiftError::validation(
+            "Choose a regular .jawshift project filename.",
         ));
     }
     if let Ok(meta) = fs::symlink_metadata(&destination)
         && (meta.file_type().is_symlink() || !meta.is_file())
     {
-        return Err(BimaxError::validation(
-            "Choose a regular .bimax project filename.",
+        return Err(JawShiftError::validation(
+            "Choose a regular .jawshift project filename.",
         ));
     }
 
     let expected = expected_version.unwrap_or_else(|| file_version(&destination));
     if file_version(&destination) != expected {
-        return Err(BimaxError::conflict(
+        return Err(JawShiftError::conflict(
             "External file conflict. Reopen the project or save to another filename.",
         ));
     }
@@ -613,14 +615,14 @@ pub fn save_project(
     validate_metadata(&metadata)?;
     let encoded = serde_json::to_vec_pretty(&metadata)?;
     if encoded.len() as u64 > MAX_METADATA_BYTES {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Project metadata exceeds the 8 MiB limit.",
         ));
     }
 
     let parent = destination
         .parent()
-        .ok_or_else(|| BimaxError::validation("Invalid destination path."))?;
+        .ok_or_else(|| JawShiftError::validation("Invalid destination path."))?;
     fs::create_dir_all(parent)?;
 
     let mut tmp = NamedTempFile::new_in(parent)?;
@@ -650,7 +652,7 @@ pub fn save_project(
             read_artifact_verified(art, art.kind)?;
             let art_path = Path::new(&art.path);
             if fs::metadata(art_path)?.len() > MAX_ARTIFACT_BYTES {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Prepared geometry is unexpectedly large.",
                 ));
             }
@@ -663,7 +665,7 @@ pub fn save_project(
     tmp.as_file().sync_all()?;
 
     if file_version(&destination) != expected {
-        return Err(BimaxError::conflict(
+        return Err(JawShiftError::conflict(
             "External file conflict. Reopen the project or save to another filename.",
         ));
     }
@@ -675,7 +677,7 @@ pub fn save_project(
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("project");
-        let copy_path = destination.with_file_name(format!("{stem}.backup-{stamp}.bimax"));
+        let copy_path = destination.with_file_name(format!("{stem}.backup-{stamp}.jawshift"));
         let mut orig = File::open(&destination)?;
         let mut copy = File::options()
             .write(true)
@@ -684,16 +686,16 @@ pub fn save_project(
         io::copy(&mut orig, &mut copy)?;
         copy.sync_all()?;
         if file_version(&destination) != expected {
-            return Err(BimaxError::conflict(
+            return Err(JawShiftError::conflict(
                 "External file conflict during backup. Save to another filename.",
             ));
         }
     }
 
     tmp.persist(&destination)
-        .map_err(|e| BimaxError::Io(e.error))?;
+        .map_err(|e| JawShiftError::Io(e.error))?;
     file_version(&destination)
-        .ok_or_else(|| BimaxError::validation("Saved project could not be verified on disk."))
+        .ok_or_else(|| JawShiftError::validation("Saved project could not be verified on disk."))
 }
 
 /// Rejects duplicate object keys in raw JSON text before deserialization.
@@ -755,10 +757,12 @@ fn check_json_no_duplicate_keys(bytes: &[u8]) -> Result<()> {
     }
     serde_json::from_slice::<NoDupValue>(bytes)
         .map(|_| ())
-        .map_err(|e| BimaxError::validation(format!("Cannot read BIMAX project metadata: {e}")))
+        .map_err(|e| {
+            JawShiftError::validation(format!("Cannot read JawShift project metadata: {e}"))
+        })
 }
 
-/// Loads a version-6 `.bimax` archive, restoring valid artifacts to the local cache.
+/// Loads a version-6 `.jawshift` archive, restoring valid artifacts to the local cache.
 pub fn load_project(path: &Path) -> Result<Document> {
     let file = File::open(path)?;
     let mut archive = ZipArchive::new(BufReader::new(file))?;
@@ -769,14 +773,14 @@ pub fn load_project(path: &Path) -> Result<Document> {
         let entry = archive.by_index(i)?;
         let name = entry.name()?.into_owned();
         if !unique.insert(name.clone()) {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Project archive contains duplicate or missing metadata.",
             ));
         }
         names.push(name);
     }
     if !unique.contains("project.json") {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Project archive contains duplicate or missing metadata.",
         ));
     }
@@ -784,7 +788,7 @@ pub fn load_project(path: &Path) -> Result<Document> {
     let meta_bytes = {
         let mut entry = archive.by_name("project.json")?;
         if entry.size() > MAX_METADATA_BYTES {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Project metadata exceeds the 8 MiB limit.",
             ));
         }
@@ -794,7 +798,7 @@ pub fn load_project(path: &Path) -> Result<Document> {
             .take(MAX_METADATA_BYTES + 1)
             .read_to_end(&mut buf)?;
         if buf.len() as u64 > MAX_METADATA_BYTES {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Project metadata exceeds the 8 MiB limit.",
             ));
         }
@@ -804,17 +808,17 @@ pub fn load_project(path: &Path) -> Result<Document> {
 
     // Give a helpful error if a user tries to open an older v5 Python project
     if let Ok(raw_json) = serde_json::from_slice::<serde_json::Value>(&meta_bytes)
-        && raw_json.get("format").and_then(|v| v.as_str()) == Some("bimax")
+        && raw_json.get("format").and_then(|v| v.as_str()) == Some("jawshift")
         && let Some(ver) = raw_json.get("version").and_then(|v| v.as_u64())
         && ver != u64::from(PROJECT_VERSION)
     {
-        return Err(BimaxError::validation(format!(
-            "Open a version {PROJECT_VERSION} BIMAX project; version {ver} projects are unsupported."
+        return Err(JawShiftError::validation(format!(
+            "Open a version {PROJECT_VERSION} JawShift project; version {ver} projects are unsupported."
         )));
     }
 
     let metadata: ProjectMetadata = serde_json::from_slice(&meta_bytes)
-        .map_err(|e| BimaxError::validation(format!("Cannot read BIMAX project: {e}")))?;
+        .map_err(|e| JawShiftError::validation(format!("Cannot read JawShift project: {e}")))?;
     validate_metadata(&metadata)?;
 
     let mut required: BTreeSet<String> = ["project.json".to_string()].into_iter().collect();
@@ -826,7 +830,7 @@ pub fn load_project(path: &Path) -> Result<Document> {
         allowed.insert(format!("artifacts/{key}.bin.gz"));
     }
     if !required.is_subset(&unique) || !unique.is_subset(&allowed) {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Project archive contains missing or unexpected members.",
         ));
     }
@@ -837,7 +841,7 @@ pub fn load_project(path: &Path) -> Result<Document> {
         let member = format!("volumes/{v}.nii.gz");
         let entry = archive.by_name(&member)?;
         if entry.size() > max_member {
-            return Err(BimaxError::validation(format!(
+            return Err(JawShiftError::validation(format!(
                 "Project volume {v} is unexpectedly large."
             )));
         }
@@ -1003,7 +1007,7 @@ fn compute_export_grid(
         }
     }
     if !any {
-        return Err(BimaxError::validation("No bone fragments to export."));
+        return Err(JawShiftError::validation("No bone fragments to export."));
     }
     let low = (min_idx + DVec3::splat(0.5 + 1e-8)).floor() - DVec3::ONE;
     let high = (max_idx - DVec3::splat(0.5 + 1e-8)).ceil() + DVec3::ONE;
@@ -1013,7 +1017,7 @@ fn compute_export_grid(
         || size.z <= 0.0
         || size.x * size.y * size.z > MAX_VOXELS as f64
     {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Transformed export grid is too large; reduce movement or source extent.",
         ));
     }
@@ -1033,7 +1037,7 @@ pub fn export_labelmaps(
     validate_metadata(&build_metadata(doc))?;
     validate_arrays(doc)?;
     if !doc.cuts_accepted() {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Build and review the selected cuts before exporting.",
         ));
     }
@@ -1044,7 +1048,7 @@ pub fn export_labelmaps(
     }
     let fragments = doc.fragments.clone().unwrap();
     if doc.anatomy.contains(&1) || fragments.contains(&8) {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Assign or explicitly exclude every foreground voxel before exporting.",
         ));
     }
@@ -1056,12 +1060,12 @@ pub fn export_labelmaps(
     };
     let existed_empty = if let Ok(meta) = fs::symlink_metadata(&destination) {
         if meta.file_type().is_symlink() || !meta.is_dir() {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Export destination must be a new or empty directory.",
             ));
         }
         if fs::read_dir(&destination)?.next().is_some() {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Export destination must be a new or empty directory.",
             ));
         }
@@ -1076,10 +1080,10 @@ pub fn export_labelmaps(
 
     let parent = destination
         .parent()
-        .ok_or_else(|| BimaxError::validation("Invalid export directory."))?;
+        .ok_or_else(|| JawShiftError::validation("Invalid export directory."))?;
     fs::create_dir_all(parent)?;
     let temp_dir = tempfile::Builder::new()
-        .prefix(".bimax-export-")
+        .prefix(".jawshift-export-")
         .tempdir_in(parent)?;
 
     let mut manifest_fragments = Vec::new();
@@ -1147,7 +1151,7 @@ pub fn export_labelmaps(
     }
 
     let manifest = serde_json::json!({
-        "format": "bimax-labelmaps",
+        "format": "jawshift-labelmaps",
         "version": PROJECT_VERSION,
         "scenario": doc.active_scenario,
         "cuts": doc.scenario().cut_ids.iter().map(|cid| {
@@ -1181,7 +1185,7 @@ pub fn export_labelmaps(
     }
     if let Err(err) = fs::rename(&temp_path, &destination) {
         let _ = fs::remove_dir_all(&temp_path);
-        return Err(BimaxError::Io(err));
+        return Err(JawShiftError::Io(err));
     }
 
     Ok(destination.join("manifest.json"))

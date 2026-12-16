@@ -11,7 +11,7 @@ use glam::{DMat4, DVec3};
 use rayon::prelude::*;
 
 use crate::{
-    error::{BimaxError, CancellationToken, MEMORY_BUDGET, Progress, Result, report},
+    error::{CancellationToken, JawShiftError, MEMORY_BUDGET, Progress, Result, report},
     geometry::{euler_xyz_to_mat3, validate_frame, validate_vec3},
     model::{
         BoxRegion, BssoSide, Cut, CutGeometry, CutId, CutKind, Document, Motion, MotionTarget,
@@ -40,7 +40,7 @@ impl VoxelRoi {
             || self.x.start >= self.x.end
             || self.x.end > shape[2]
         {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Choose a nonempty region inside the volume with unit voxel steps.",
             ));
         }
@@ -71,7 +71,7 @@ pub fn check_memory(doc: &Document, voxels: usize, bytes_per_voxel: u64) -> Resu
         .saturating_add((doc.source.len() as u64).saturating_mul(2))
         .saturating_add((voxels as u64).saturating_mul(bytes_per_voxel));
     if estimate > MEMORY_BUDGET {
-        return Err(BimaxError::memory(
+        return Err(JawShiftError::memory(
             "This operation exceeds the 16 GiB worker memory budget. \
              Select a smaller region and process it separately.",
         ));
@@ -106,7 +106,7 @@ pub fn foreground_bounds(mask: &[u8], shape: [usize; 3]) -> Result<VoxelRoi> {
         }
     }
     if !found {
-        return Err(BimaxError::validation("The bone mask is empty."));
+        return Err(JawShiftError::validation("The bone mask is empty."));
     }
     Ok(VoxelRoi {
         z: z_min..z_max + 1,
@@ -244,7 +244,7 @@ fn default_lefort_geometry(low: DVec3, high: DVec3, level: u8) -> Result<CutGeom
             }
         }
         _ => {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Le Fort level must be I, II or III.",
             ));
         }
@@ -504,12 +504,12 @@ pub fn separate(
                 let idx = base + x;
                 let seed = doc.seeds[idx];
                 if !matches!(seed, 0 | 2 | 3 | 4) {
-                    return Err(BimaxError::validation(
+                    return Err(JawShiftError::validation(
                         "Separation seeds must identify skull, mandible, or excluded material.",
                     ));
                 }
                 if seed != 0 && doc.source[idx] == 0 {
-                    return Err(BimaxError::validation(
+                    return Err(JawShiftError::validation(
                         "Place separation seeds on bone voxels.",
                     ));
                 }
@@ -758,7 +758,7 @@ pub fn component_indices(doc: &Document, xyz: [f64; 3]) -> Result<Vec<u32>> {
     let iy = xyz[1].round() as isize;
     let iz = xyz[2].round() as isize;
     if ix < 0 || iy < 0 || iz < 0 || ix >= nx as isize || iy >= ny as isize || iz >= nz as isize {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "The selected voxel is outside the volume.",
         ));
     }
@@ -802,18 +802,18 @@ pub fn component_indices(doc: &Document, xyz: [f64; 3]) -> Result<Vec<u32>> {
 /// Ensures `labels` owns every foreground voxel of `source` exactly once with values in `0..=max_label`.
 pub fn assert_partition(source: &[u8], labels: &[u8], maximum_label: u8) -> Result<()> {
     if labels.len() != source.len() {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Partition labels must match the source grid.",
         ));
     }
     for (&s, &l) in source.iter().zip(labels.iter()) {
         if l > maximum_label {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "The partition contains an invalid fragment label.",
             ));
         }
         if (s != 0) != (l != 0) {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "The partition must preserve every source bone voxel and no background.",
             ));
         }
@@ -854,7 +854,7 @@ pub fn validate_plane(plane: &Plane, name: &str) -> Result<(DVec3, DVec3)> {
     let n = DVec3::from_array(plane.normal);
     let len = n.length();
     if !len.is_finite() || len < 1e-8 {
-        return Err(BimaxError::validation(format!(
+        return Err(JawShiftError::validation(format!(
             "{name} normal must have a finite, nonzero length."
         )));
     }
@@ -868,7 +868,7 @@ pub fn validate_region(region: &BoxRegion) -> Result<(DVec3, DVec3)> {
         || region.min[1] > region.max[1]
         || region.min[2] > region.max[2]
     {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Cut region minimum must not exceed maximum.",
         ));
     }
@@ -891,7 +891,7 @@ pub fn validate_cut(cut: &Cut) -> Result<()> {
         ) => {
             validate_region(region)?;
             if planes.is_empty() || planes.len() > 64 || !planes.keys().all(|k| validate_name(k)) {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Le Fort cuts need between 1 and 64 named planes.",
                 ));
             }
@@ -904,7 +904,7 @@ pub fn validate_cut(cut: &Cut) -> Result<()> {
                     .iter()
                     .any(|g| g.is_empty() || g.iter().any(|k| !planes.contains_key(k)))
             {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Le Fort groups must reference nonempty sets of named planes.",
                 ));
             }
@@ -919,7 +919,9 @@ pub fn validate_cut(cut: &Cut) -> Result<()> {
             },
         ) => {
             if !midline.is_finite() {
-                return Err(BimaxError::validation("The BSSO midline must be finite."));
+                return Err(JawShiftError::validation(
+                    "The BSSO midline must be finite.",
+                ));
             }
             for (side_name, side) in [("left", left), ("right", right)] {
                 validate_plane(&side.front, &format!("BSSO {side_name} front"))?;
@@ -933,7 +935,7 @@ pub fn validate_cut(cut: &Cut) -> Result<()> {
             validate_plane(plane, "Genioplasty")?;
             Ok(())
         }
-        _ => Err(BimaxError::validation(format!(
+        _ => Err(JawShiftError::validation(format!(
             "Invalid {} cut definition.",
             cut.name
         ))),
@@ -1110,7 +1112,7 @@ impl ActiveCompiledCuts {
             let cut = doc
                 .cuts
                 .get(&cid)
-                .ok_or_else(|| BimaxError::validation("Missing cut definition."))?;
+                .ok_or_else(|| JawShiftError::validation("Missing cut definition."))?;
             let label = labels[&cid.fragment_id()];
             upper.push((label, CompiledCut::compile(cut)?));
         }
@@ -1136,7 +1138,7 @@ impl ActiveCompiledCuts {
             for (idx, (frag_label, cut)) in self.upper.iter().enumerate() {
                 let inside = cut.contains_inside(point);
                 if idx > 0 && prev_inside && !inside {
-                    return Err(BimaxError::validation(
+                    return Err(JawShiftError::validation(
                         "The selected Le Fort cuts cross: the lower-level cut must lie inside the higher-level cut.",
                     ));
                 }
@@ -1219,7 +1221,7 @@ pub fn validate_fragment_preview(
 ) -> Result<()> {
     let total = doc.geometry.voxel_count();
     if fragments.len() != total || doc.source.len() != total {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Fragment preview must be a uint8 volume matching the source geometry.",
         ));
     }
@@ -1230,12 +1232,12 @@ pub fn validate_fragment_preview(
         || fragment_counts.iter().sum::<u64>() != total as u64
         || anatomy_counts.iter().sum::<u64>() != total as u64
     {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Fragment preview counts are invalid. Preview fragments again.",
         ));
     }
     if anatomy_counts[1] > 0 {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Assign all bone to anatomy or explicitly exclude it before accepting cuts.",
         ));
     }
@@ -1245,7 +1247,7 @@ pub fn validate_fragment_preview(
         ownership[desc.anatomy as usize] += fragment_counts[label as usize];
     }
     if ownership != anatomy_counts {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Fragment ownership does not match its anatomical parent; rebuild cuts.",
         ));
     }
@@ -1258,13 +1260,13 @@ pub fn validate_fragment_preview(
     for label in required {
         let desc = &descriptors[&label];
         if fragment_counts[label as usize] == 0 {
-            return Err(BimaxError::validation(format!(
+            return Err(JawShiftError::validation(format!(
                 "The cuts leave {} empty. Adjust the cut geometry.",
                 desc.name
             )));
         }
         let Some(&point) = confirmations.get(&desc.id) else {
-            return Err(BimaxError::validation(format!(
+            return Err(JawShiftError::validation(format!(
                 "Place a confirmation point inside {} before accepting cuts.",
                 desc.name
             )));
@@ -1288,7 +1290,7 @@ pub fn validate_fragment_preview(
                 .flat_index(iz as usize, iy as usize, ix as usize)]
                 != label
         {
-            return Err(BimaxError::validation(format!(
+            return Err(JawShiftError::validation(format!(
                 "The confirmation point for {} is outside its fragment.",
                 desc.name
             )));
@@ -1308,7 +1310,7 @@ pub fn build_fragments(
     let anatomy_counts = if validate {
         let counts = label_counts(&doc.anatomy, 4);
         if counts[1] > 0 {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Assign all bone to anatomy or explicitly exclude it before accepting cuts.",
             ));
         }
@@ -1380,7 +1382,7 @@ pub fn motion_matrix(motion: &Motion) -> Result<DMat4> {
     validate_vec3(motion.pivot, "Pivot")?;
     validate_vec3(motion.angles, "Rotation")?;
     if motion.angles.iter().any(|&a| a != 0.0) && !motion.pivot_set {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Place a visible rotation pivot before applying rotation.",
         ));
     }

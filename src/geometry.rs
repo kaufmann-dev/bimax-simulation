@@ -3,7 +3,7 @@
 use glam::{DMat3, DMat4, DVec3};
 use serde::{Deserialize, Serialize};
 
-use crate::error::{BimaxError, Result, checked_voxel_count};
+use crate::error::{JawShiftError, Result, checked_voxel_count};
 
 /// Default planning frame: converts DICOM LPS millimetres to planning RAS millimetres.
 pub fn default_planning_frame() -> DMat4 {
@@ -46,14 +46,14 @@ impl Geometry {
             || !self.origin.iter().all(|v| v.is_finite())
             || !self.direction.iter().all(|v| v.is_finite())
         {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "The input has invalid physical geometry.",
             ));
         }
         let dir = self.direction_mat3();
         let gram = dir.transpose() * dir;
         if !mat3_approx_eq(gram, DMat3::IDENTITY, 1e-5) {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Spacing must be positive and image directions must be orthonormal.",
             ));
         }
@@ -152,7 +152,7 @@ pub fn validate_vec3(value: [f64; 3], name: &str) -> Result<[f64; 3]> {
     if value.iter().all(|v| v.is_finite()) {
         Ok(value)
     } else {
-        Err(BimaxError::validation(format!(
+        Err(JawShiftError::validation(format!(
             "{name} must contain three finite coordinates."
         )))
     }
@@ -162,13 +162,13 @@ pub fn validate_vec3(value: [f64; 3], name: &str) -> Result<[f64; 3]> {
 pub fn validate_frame(frame: &DMat4) -> Result<()> {
     let rows = mat4_to_row_major(*frame);
     if !rows.iter().flatten().all(|v| v.is_finite()) {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Planning frame must be a finite, right-handed rigid transform.",
         ));
     }
     let expected_bottom = [0.0, 0.0, 0.0, 1.0];
     if !slice_approx_eq(&rows[3], &expected_bottom, 1e-5, 1e-8) {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Planning frame must be a finite, right-handed rigid transform.",
         ));
     }
@@ -176,7 +176,7 @@ pub fn validate_frame(frame: &DMat4) -> Result<()> {
     let gram = rot.transpose() * rot;
     let det = rot.determinant();
     if !mat3_approx_eq(gram, DMat3::IDENTITY, 1e-6) || (det - 1.0).abs() > 1e-5 {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Planning frame must be a finite, right-handed rigid transform.",
         ));
     }

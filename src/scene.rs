@@ -16,7 +16,7 @@ use serde::Serialize;
 use crate::{
     bvh::{Bvh, pick_scene},
     engine::fragment_transforms,
-    error::{BimaxError, Result},
+    error::{JawShiftError, Result},
     geometry::{Geometry, euler_xyz_to_mat3},
     model::{Document, fragment_color},
     render::{Camera3d, DrawCall, GpuMesh, Renderer, transform_box},
@@ -142,13 +142,13 @@ pub fn sample_voxel(geometry: &Geometry, inv_affine: &DMat4, world: DVec3) -> Op
 pub fn save_png(image: &RgbaImage, path: &Path) -> Result<()> {
     image
         .save(path)
-        .map_err(|e| BimaxError::render(format!("Could not write {}: {e}", path.display())))
+        .map_err(|e| JawShiftError::render(format!("Could not write {}: {e}", path.display())))
 }
 
 /// Composes four equal-sized square views into a 2×2 labelled contact sheet.
 pub fn contact_sheet(images: &[(String, RgbaImage)]) -> Result<RgbaImage> {
     if images.len() != 4 {
-        return Err(BimaxError::render(
+        return Err(JawShiftError::render(
             "Contact sheet requires exactly 4 views.",
         ));
     }
@@ -161,7 +161,7 @@ pub fn contact_sheet(images: &[(String, RgbaImage)]) -> Result<RgbaImage> {
     let box_h = (58.0 * scale).round().max(f64::from(font_px) + 8.0) as u32;
 
     let font = FontRef::try_from_slice(include_bytes!("../assets/fonts/Inter-Bold.ttf"))
-        .map_err(|_| BimaxError::render("Could not parse bundled Inter-Bold font."))?;
+        .map_err(|_| JawShiftError::render("Could not parse bundled Inter-Bold font."))?;
 
     for (index, (label, img)) in images.iter().enumerate() {
         let ox = ((index % 2) as u32) * size;
@@ -266,7 +266,7 @@ impl Scene {
         hidden: BTreeSet<u8>,
     ) -> Result<Self> {
         if doc.fragments.is_none() {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Prepare the scenario's cut combination first.",
             ));
         }
@@ -297,7 +297,7 @@ impl Scene {
             .filter(|&l| !self.hidden.contains(&l))
             .collect();
         if labels.is_empty() {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Select at least one visible structure before rendering.",
             ));
         }
@@ -422,16 +422,16 @@ impl Scene {
             std::env::current_dir()?.join(output_dir)
         };
         if fs::symlink_metadata(&destination).is_ok() {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Image export destination must be a new folder.",
             ));
         }
         let parent = destination
             .parent()
-            .ok_or_else(|| BimaxError::validation("Invalid image export folder."))?;
+            .ok_or_else(|| JawShiftError::validation("Invalid image export folder."))?;
         fs::create_dir_all(parent)?;
         let temp_dir = tempfile::Builder::new()
-            .prefix(".bimax-image-export-")
+            .prefix(".jawshift-image-export-")
             .tempdir_in(parent)?;
 
         let rendered = self.render_views(&EXPORT_VIEWS, size, false, None)?;
@@ -444,7 +444,7 @@ impl Scene {
         let temp_path = temp_dir.keep();
         if let Err(err) = fs::rename(&temp_path, &destination) {
             let _ = fs::remove_dir_all(&temp_path);
-            return Err(BimaxError::Io(err));
+            return Err(JawShiftError::Io(err));
         }
 
         let mut out: Vec<PathBuf> = EXPORT_VIEWS
@@ -466,7 +466,7 @@ impl Scene {
         if let Some(&spec) = EXPORT_VIEWS.iter().find(|v| v.id == view) {
             return Ok(self.render_views(&[spec], size, false, None)?.remove(0).1);
         }
-        Err(BimaxError::validation(format!(
+        Err(JawShiftError::validation(format!(
             "Unknown view {view:?}; use one of {}.",
             PREVIEW_VIEWS.join(", ")
         )))
@@ -486,7 +486,7 @@ impl Scene {
             || !(0.0..=1.0).contains(&x)
             || !(0.0..=1.0).contains(&y)
         {
-            return Err(BimaxError::validation(
+            return Err(JawShiftError::validation(
                 "Pick in a single view with normalized coordinates between 0 and 1.",
             ));
         }
@@ -500,7 +500,7 @@ impl Scene {
             let spec = *EXPORT_VIEWS
                 .iter()
                 .find(|v| v.id == view)
-                .ok_or_else(|| BimaxError::validation("Unknown 3D view."))?;
+                .ok_or_else(|| JawShiftError::validation("Unknown 3D view."))?;
             let (low, high) = self.visible_bounds(false)?;
             let camera = self.camera_for(spec, low, high);
             let (ray_origin, ray_dir) =
@@ -514,19 +514,21 @@ impl Scene {
                 ray_dir,
             )
             .ok_or_else(|| {
-                BimaxError::validation(
+                JawShiftError::validation(
                     "No fragment at this image point. Pick a visible bone surface.",
                 )
             })?;
             (hit.label, hit.baseline_lps)
         };
         if label == 0 {
-            return Err(BimaxError::validation("No fragment at this image point."));
+            return Err(JawShiftError::validation(
+                "No fragment at this image point.",
+            ));
         }
         let descriptors = self.doc.fragment_descriptors()?;
         let desc = descriptors
             .get(&label)
-            .ok_or_else(|| BimaxError::validation("Unknown fragment label."))?;
+            .ok_or_else(|| JawShiftError::validation("Unknown fragment label."))?;
         Ok(PickResult {
             fragment: desc.id.clone(),
             point: self.doc.world_to_plan(baseline_lps).to_array(),
@@ -541,13 +543,15 @@ impl Scene {
         position: Option<f64>,
     ) -> Result<(RgbaImage, Vec<u8>, Vec<DVec3>)> {
         let pos = position.filter(|p| p.is_finite()).ok_or_else(|| {
-            BimaxError::validation("Slice views require a finite planning position in millimetres.")
+            JawShiftError::validation(
+                "Slice views require a finite planning position in millimetres.",
+            )
         })?;
         let (axis, u_axis, v_axis) = match name {
             "axial" => (2usize, 0usize, 1usize),
             "coronal" => (1, 0, 2),
             "sagittal" => (0, 1, 2),
-            _ => return Err(BimaxError::validation("Unknown slice view.")),
+            _ => return Err(JawShiftError::validation("Unknown slice view.")),
         };
         let rot = euler_xyz_to_mat3(self.doc.view_angles);
         let [nz, ny, nx] = self.doc.geometry.shape;
@@ -643,7 +647,7 @@ impl Scene {
             points.extend_from_slice(&r_pts);
         }
         let image = RgbaImage::from_raw(size, size, pixels)
-            .ok_or_else(|| BimaxError::render("Could not assemble slice image."))?;
+            .ok_or_else(|| JawShiftError::render("Could not assemble slice image."))?;
         Ok((image, labels, points))
     }
 }

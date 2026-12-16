@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     engine::fragment_transforms,
-    error::{BimaxError, CancellationToken, Result},
+    error::{CancellationToken, JawShiftError, Result},
     geometry::{mat3_approx_eq, validate_vec3},
     model::Document,
     prepared::prepare_geometry,
@@ -68,18 +68,18 @@ pub struct AlignerMovements {
 
 pub fn read_landmarks(path: &Path) -> Result<AlignerLandmarksFile> {
     let text = fs::read_to_string(path)
-        .map_err(|e| BimaxError::validation(format!("Cannot read {}: {e}", path.display())))?;
+        .map_err(|e| JawShiftError::validation(format!("Cannot read {}: {e}", path.display())))?;
     let data: AlignerLandmarksFile = serde_json::from_str(&text)
-        .map_err(|e| BimaxError::validation(format!("Cannot read {}: {e}", path.display())))?;
+        .map_err(|e| JawShiftError::validation(format!("Cannot read {}: {e}", path.display())))?;
     if data.format != FORMAT {
-        return Err(BimaxError::validation(format!(
+        return Err(JawShiftError::validation(format!(
             "{} is not an aligners landmarks.json (out/surgery/landmarks.json).",
             path.display()
         )));
     }
     if data.version != FORMAT_VERSION {
-        return Err(BimaxError::validation(format!(
-            "{} has landmarks format version {}; this BIMAX reads version {FORMAT_VERSION}.",
+        return Err(JawShiftError::validation(format!(
+            "{} has landmarks format version {}; this JawShift reads version {FORMAT_VERSION}.",
             path.display(),
             data.version
         )));
@@ -98,19 +98,19 @@ pub fn read_landmarks(path: &Path) -> Result<AlignerLandmarksFile> {
     )?);
     let axes = DMat3::from_cols(rx, ay, sz).transpose();
     if !mat3_approx_eq(axes * axes.transpose(), DMat3::IDENTITY, 1e-6) || axes.determinant() < 0.0 {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "landmarks.json: the head-frame axes are not right-handed and orthonormal.",
         ));
     }
     if data.jaws.is_empty() || !data.jaws.keys().all(|k| k == "maxilla" || k == "mandible") {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "landmarks.json: 'jaws' must list maxilla and/or mandible landmarks.",
         ));
     }
     let valid_landmarks: BTreeSet<&str> = LANDMARKS.into_iter().collect();
     for (jaw, pts) in &data.jaws {
         if pts.is_empty() || !pts.keys().all(|k| valid_landmarks.contains(k.as_str())) {
-            return Err(BimaxError::validation(format!(
+            return Err(JawShiftError::validation(format!(
                 "landmarks.json: unknown or missing {jaw} landmarks."
             )));
         }
@@ -194,7 +194,7 @@ pub fn aligner_movements(
     landmarks: &AlignerLandmarksFile,
 ) -> Result<AlignerMovements> {
     if !doc.cuts_accepted() {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Review and accept the active cut combination before exporting aligner movements.",
         ));
     }
@@ -237,7 +237,7 @@ pub fn aligner_movements(
             .filter_map(|(&name, lbl)| lbl.is_none().then_some(name))
             .collect();
         if !missing.is_empty() {
-            return Err(BimaxError::validation(format!(
+            return Err(JawShiftError::validation(format!(
                 "The {jaw} landmark(s) {} are more than {SEARCH_MM} mm from \
                  the {jaw} bone of this volume: landmarks.json must come from the same CT.",
                 missing.join(", ")
@@ -250,14 +250,14 @@ pub fn aligner_movements(
                 .zip(labels.iter())
                 .filter_map(|(&name, &lbl)| lbl.map(|l| format!("{name} in {}", names[&l])))
                 .collect();
-            return Err(BimaxError::validation(format!(
+            return Err(JawShiftError::validation(format!(
                 "The {jaw} landmarks lie on different fragments ({}): a cut divides the dentition.",
                 parts.join(", ")
             )));
         }
         let label = *found.iter().next().unwrap();
         if jaw == "mandible" && label != DISTAL_MANDIBLE {
-            return Err(BimaxError::validation(format!(
+            return Err(JawShiftError::validation(format!(
                 "The mandible landmarks lie in the {}: the BSSO and genioplasty cuts \
                  must leave the lower dentition on the distal mandible.",
                 names[&label]
@@ -306,7 +306,7 @@ pub fn movements_toml(doc: &Document, movements: &AlignerMovements) -> String {
     let scenario_json = serde_json::to_string(&doc.active_scenario).unwrap_or_default();
     let mut lines = vec![
         format!(
-            "# Planned jaw movements from BIMAX {}, scenario {}, for aligners.",
+            "# Planned jaw movements from JawShift {}, scenario {}, for aligners.",
             env!("CARGO_PKG_VERSION"),
             scenario_json
         ),

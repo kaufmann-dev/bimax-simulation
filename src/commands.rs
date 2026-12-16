@@ -1,4 +1,4 @@
-//! Validated, atomic planning commands shared by the desktop app and `bimax-cli`.
+//! Validated, atomic planning commands shared by the desktop app and `jawshift-cli`.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::{
     engine::{motion_matrix, validate_cut, validate_fragment_preview, validate_name},
-    error::{BimaxError, Result},
+    error::{JawShiftError, Result},
     geometry::validate_vec3,
     history::{Edit, History, MetadataState},
     model::{
@@ -159,7 +159,7 @@ pub fn execute(
     action_label: Option<&str>,
 ) -> Result<CommandOutcome> {
     if command.requires_scenario() && scenario.is_none() {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Scenario edits require an explicit scenario name.",
         ));
     }
@@ -168,7 +168,7 @@ pub fn execute(
     let mut candidate = doc.clone();
     if let Some(name) = scenario {
         if !candidate.scenarios.contains_key(name) {
-            return Err(BimaxError::validation(format!(
+            return Err(JawShiftError::validation(format!(
                 "Unknown scenario {name:?}. Inspect state for scenario names."
             )));
         }
@@ -181,7 +181,7 @@ pub fn execute(
     match command {
         Command::CreateScenario { name, source } => {
             if !validate_name(&name) || candidate.scenarios.contains_key(&name) {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Use a unique scenario name of 1–256 characters.",
                 ));
             }
@@ -190,7 +190,7 @@ pub fn execute(
                     .scenarios
                     .get(&src)
                     .cloned()
-                    .ok_or_else(|| BimaxError::validation("Unknown source scenario."))?
+                    .ok_or_else(|| JawShiftError::validation("Unknown source scenario."))?
             } else {
                 Scenario::new(Vec::new())
             };
@@ -203,7 +203,7 @@ pub fn execute(
             if unique.len() != cut_ids.len()
                 || cut_ids.iter().any(|id| !candidate.cuts.contains_key(id))
             {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Provide unique IDs from the seven shared cuts.",
                 ));
             }
@@ -229,7 +229,7 @@ pub fn execute(
                     .collect();
                 for def in defs {
                     if let Err(err) = validate_definition(&candidate, &def) {
-                        return Err(BimaxError::validation(format!(
+                        return Err(JawShiftError::validation(format!(
                             "Update or remove measurement definitions explicitly before changing selected cuts: {err}"
                         )));
                     }
@@ -238,7 +238,7 @@ pub fn execute(
         }
         Command::ReplaceCut { cut_id, geometry } => {
             if !candidate.cuts.contains_key(&cut_id) {
-                return Err(BimaxError::validation("Unknown shared cut ID."));
+                return Err(JawShiftError::validation("Unknown shared cut ID."));
             }
             let prev_geom = candidate.cuts[&cut_id].geometry.clone();
             {
@@ -270,7 +270,7 @@ pub fn execute(
         }
         Command::SetMovements { targets } => {
             if targets.is_empty() {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Provide at least one movement target.",
                 ));
             }
@@ -279,7 +279,7 @@ pub fn execute(
                     .scenario_mut()
                     .motions
                     .get_mut(&target)
-                    .ok_or_else(|| BimaxError::validation("Unknown movement target."))?;
+                    .ok_or_else(|| JawShiftError::validation("Unknown movement target."))?;
                 if let Some(t) = update.translation {
                     motion.translation = validate_vec3(t, "translation")?;
                 }
@@ -303,19 +303,19 @@ pub fn execute(
                 .scenario_mut()
                 .motions
                 .get_mut(&target)
-                .ok_or_else(|| BimaxError::validation("Unknown movement target."))?;
+                .ok_or_else(|| JawShiftError::validation("Unknown movement target."))?;
             motion.pivot = [0.0; 3];
             motion.angles = [0.0; 3];
             motion.pivot_set = false;
         }
         Command::SetProximalRotations { targets } => {
             if !candidate.scenario().cut_ids.contains(&CutId::Bsso) {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Select BSSO for this scenario before rotating proximal segments.",
                 ));
             }
             if targets.is_empty() {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Provide one or both proximal targets.",
                 ));
             }
@@ -325,7 +325,7 @@ pub fn execute(
                     .proximal_rotations
                     .get_mut(&pid)
                     .ok_or_else(|| {
-                        BimaxError::validation(
+                        JawShiftError::validation(
                             "Proximal targets support rotation and pivot only; translation is unavailable.",
                         )
                     })?;
@@ -355,7 +355,7 @@ pub fn execute(
         } => {
             let unique: BTreeSet<ProximalId> = targets.iter().copied().collect();
             if targets.is_empty() || unique.len() != targets.len() {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Choose one or both proximal segments to reset.",
                 ));
             }
@@ -375,7 +375,7 @@ pub fn execute(
         Command::SetSymmetryReference { right, point } => match (right, point) {
             (Some(r), None) => {
                 if !r.is_finite() {
-                    return Err(BimaxError::validation(
+                    return Err(JawShiftError::validation(
                         "Symmetry Right offset must be finite.",
                     ));
                 }
@@ -386,7 +386,7 @@ pub fn execute(
                 candidate.symmetry_right = Some(pt[0]);
             }
             _ => {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Provide either a Right offset or a baseline planning point for the symmetry reference.",
                 ));
             }
@@ -398,7 +398,7 @@ pub fn execute(
             remove,
         } => {
             if !validate_name(&name) {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Measurement name must contain 1–256 characters.",
                 ));
             }
@@ -409,16 +409,16 @@ pub fn execute(
                     .remove(&name)
                     .is_none()
                 {
-                    return Err(BimaxError::validation("Unknown measurement definition."));
+                    return Err(JawShiftError::validation("Unknown measurement definition."));
                 }
             } else {
                 let kind = kind.ok_or_else(|| {
-                    BimaxError::validation(
+                    JawShiftError::validation(
                         "Provide a measurement kind and its named landmark roles.",
                     )
                 })?;
                 let landmarks = landmarks.ok_or_else(|| {
-                    BimaxError::validation(
+                    JawShiftError::validation(
                         "Provide a measurement kind and its named landmark roles.",
                     )
                 })?;
@@ -430,7 +430,7 @@ pub fn execute(
         Command::SetOrientation { angles } => {
             validate_vec3(angles, "Orientation")?;
             if angles.iter().any(|&a| a.abs() > 180.0) {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Orientation angles must be between -180 and 180 degrees.",
                 ));
             }
@@ -443,7 +443,7 @@ pub fn execute(
             remove,
         } => {
             if !validate_name(&name) {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Landmark name must contain 1–256 characters.",
                 ));
             }
@@ -454,7 +454,7 @@ pub fn execute(
                     .values()
                     .any(|m| m.landmarks.values().any(|l| l == &name))
             {
-                return Err(BimaxError::validation(
+                return Err(JawShiftError::validation(
                     "Landmark is referenced by a measurement. Remove or update that definition explicitly first.",
                 ));
             }
@@ -464,15 +464,15 @@ pub fn execute(
                 .retain(|l| l.name != name);
             if !remove {
                 let frag = fragment.ok_or_else(|| {
-                    BimaxError::validation("Unknown fragment identity for this scenario.")
+                    JawShiftError::validation("Unknown fragment identity for this scenario.")
                 })?;
                 if !active_fragment_ids(&candidate)?.contains(&frag) {
-                    return Err(BimaxError::validation(
+                    return Err(JawShiftError::validation(
                         "Unknown fragment identity for this scenario.",
                     ));
                 }
-                let pt =
-                    point.ok_or_else(|| BimaxError::validation("Landmark point is required."))?;
+                let pt = point
+                    .ok_or_else(|| JawShiftError::validation("Landmark point is required."))?;
                 validate_vec3(pt, "Landmark")?;
                 candidate.scenario_mut().landmarks.push(Landmark {
                     name,
@@ -492,7 +492,7 @@ pub fn execute(
         }
         Command::ConfirmFragment { fragment, point } => {
             if !candidate.fragment_labels()?.contains_key(&fragment) {
-                return Err(BimaxError::validation("Unknown fragment identity."));
+                return Err(JawShiftError::validation("Unknown fragment identity."));
             }
             validate_vec3(point, "Confirmation")?;
             let review = candidate.review_mut()?;
@@ -520,7 +520,7 @@ pub fn execute(
             .values()
             .any(|s| s.measurements.len() > MAX_CONFIGURATIONS)
     {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "A project supports at most 256 scenarios and 256 measurements per scenario.",
         ));
     }
@@ -592,7 +592,7 @@ pub fn execute(
     })
 }
 
-/// Read-only full project inspection JSON matching the `bimax-cli inspect` schema.
+/// Read-only full project inspection JSON matching the `jawshift-cli inspect` schema.
 pub fn inspect_document(doc: &mut Document) -> Result<serde_json::Value> {
     let active = doc.active_scenario.clone();
     let names: Vec<String> = doc.scenarios.keys().map(String::from).collect();

@@ -4,7 +4,7 @@ mod common;
 
 use std::{fs, io::Write};
 
-use bimax::{
+use jawshift::{
     commands::{Command, MovementUpdate, execute},
     error::CancellationToken,
     model::{CutId, MotionTarget},
@@ -15,7 +15,7 @@ use bimax::{
 use tempfile::TempDir;
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
-fn accept_lefort1(doc: &mut bimax::model::Document, scenario: &str) {
+fn accept_lefort1(doc: &mut jawshift::model::Document, scenario: &str) {
     execute(
         doc,
         None,
@@ -57,7 +57,7 @@ fn accept_lefort1(doc: &mut bimax::model::Document, scenario: &str) {
 #[test]
 fn project_v6_roundtrip_backup_and_external_conflict() {
     let dir = TempDir::new().unwrap();
-    let path = dir.path().join("case.bimax");
+    let path = dir.path().join("case.jawshift");
     let mut doc = common::make_document();
     accept_lefort1(&mut doc, "Scenario 1");
 
@@ -104,7 +104,7 @@ fn project_v6_roundtrip_backup_and_external_conflict() {
 #[test]
 fn rejects_older_v5_project_format_clearly() {
     let dir = TempDir::new().unwrap();
-    let path = dir.path().join("old.bimax");
+    let path = dir.path().join("old.jawshift");
     {
         let file = fs::File::create(&path).unwrap();
         let mut zip = ZipWriter::new(file);
@@ -113,7 +113,8 @@ fn rejects_older_v5_project_format_clearly() {
             SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
         )
         .unwrap();
-        zip.write_all(br#"{"format":"bimax","version":5}"#).unwrap();
+        zip.write_all(br#"{"format":"jawshift","version":5}"#)
+            .unwrap();
         zip.finish().unwrap();
     }
     let err = load_project(&path).unwrap_err().to_string();
@@ -149,9 +150,9 @@ fn export_labelmaps_writes_shared_grid_and_preserves_overlaps() {
         export_labelmaps(&mut doc, &out_dir, None, &CancellationToken::new()).unwrap();
     let manifest: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
-    assert_eq!(manifest["format"], "bimax-labelmaps");
+    assert_eq!(manifest["format"], "jawshift-labelmaps");
     assert_eq!(manifest["version"], 6);
-    let out_geom: bimax::geometry::Geometry =
+    let out_geom: jawshift::geometry::Geometry =
         serde_json::from_value(manifest["geometry"].clone()).unwrap();
     let frags = manifest["fragments"].as_array().unwrap();
     assert!(frags.len() >= 3);

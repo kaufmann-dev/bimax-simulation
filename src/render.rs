@@ -8,7 +8,7 @@ use image::RgbaImage;
 use wgpu::util::DeviceExt;
 
 use crate::{
-    error::{BimaxError, Result},
+    error::{JawShiftError, Result},
     surfaces::Mesh,
 };
 
@@ -243,7 +243,7 @@ pub struct Renderer {
 impl Renderer {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let camera_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("bimax camera bgl"),
+            label: Some("jawshift camera bgl"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -257,7 +257,7 @@ impl Renderer {
         });
 
         let object_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("bimax object bgl"),
+            label: Some("jawshift object bgl"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -271,24 +271,24 @@ impl Renderer {
         });
 
         let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("bimax mesh layout"),
+            label: Some("jawshift mesh layout"),
             bind_group_layouts: &[Some(&camera_bgl), Some(&object_bgl)],
             immediate_size: 0,
         });
 
         let gizmo_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("bimax gizmo layout"),
+            label: Some("jawshift gizmo layout"),
             bind_group_layouts: &[Some(&camera_bgl)],
             immediate_size: 0,
         });
 
         let mesh_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("bimax mesh shader"),
+            label: Some("jawshift mesh shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/mesh.wgsl").into()),
         });
 
         let gizmo_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("bimax gizmo shader"),
+            label: Some("jawshift gizmo shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/gizmo.wgsl").into()),
         });
 
@@ -310,7 +310,7 @@ impl Renderer {
         };
 
         let solid_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("bimax solid pipeline"),
+            label: Some("jawshift solid pipeline"),
             layout: Some(&mesh_layout),
             vertex: wgpu::VertexState {
                 module: &mesh_module,
@@ -342,7 +342,7 @@ impl Renderer {
         });
 
         let wire_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("bimax wire pipeline"),
+            label: Some("jawshift wire pipeline"),
             layout: Some(&mesh_layout),
             vertex: wgpu::VertexState {
                 module: &mesh_module,
@@ -432,18 +432,18 @@ impl Renderer {
         };
 
         let gizmo_tri_pipeline =
-            make_gizmo_pipeline("bimax gizmo tri", wgpu::PrimitiveTopology::TriangleList);
+            make_gizmo_pipeline("jawshift gizmo tri", wgpu::PrimitiveTopology::TriangleList);
         let gizmo_line_pipeline =
-            make_gizmo_pipeline("bimax gizmo line", wgpu::PrimitiveTopology::LineList);
+            make_gizmo_pipeline("jawshift gizmo line", wgpu::PrimitiveTopology::LineList);
 
         let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bimax camera uniform"),
+            label: Some("jawshift camera uniform"),
             size: size_of::<CameraUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let camera_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("bimax camera bg"),
+            label: Some("jawshift camera bg"),
             layout: &camera_bgl,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
@@ -483,18 +483,18 @@ impl Renderer {
             }))
         })
         .map_err(|e| {
-            BimaxError::render(format!(
+            JawShiftError::render(format!(
                 "No usable GPU or software graphics adapter found: {e}"
             ))
         })?;
 
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("BIMAX headless"),
+            label: Some("JawShift headless"),
             required_features: wgpu::Features::empty(),
             required_limits: adapter.limits(),
             ..Default::default()
         }))
-        .map_err(|e| BimaxError::render(format!("Could not initialize graphics device: {e}")))?;
+        .map_err(|e| JawShiftError::render(format!("Could not initialize graphics device: {e}")))?;
 
         Ok(Self::new(&device, &queue))
     }
@@ -508,7 +508,7 @@ impl Renderer {
             depth_or_array_layers: 1,
         };
         let color = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("bimax color target"),
+            label: Some("jawshift color target"),
             size,
             mip_level_count: 1,
             sample_count: 1,
@@ -520,7 +520,7 @@ impl Renderer {
             view_formats: &[],
         });
         let depth = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("bimax depth target"),
+            label: Some("jawshift depth target"),
             size,
             mip_level_count: 1,
             sample_count: 1,
@@ -544,14 +544,14 @@ impl Renderer {
         let vertex_buffer = self
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("bimax mesh vb"),
+                label: Some("jawshift mesh vb"),
                 contents: bytemuck::cast_slice(&vertices),
                 usage: wgpu::BufferUsages::VERTEX,
             });
         let index_buffer = self
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("bimax mesh ib"),
+                label: Some("jawshift mesh ib"),
                 contents: bytemuck::cast_slice(&indices),
                 usage: wgpu::BufferUsages::INDEX,
             });
@@ -571,7 +571,7 @@ impl Renderer {
             let buf = self
                 .device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("bimax wire ib"),
+                    label: Some("jawshift wire ib"),
                     contents: bytemuck::cast_slice(&wire),
                     usage: wgpu::BufferUsages::INDEX,
                 });
@@ -636,12 +636,12 @@ impl Renderer {
                 let buf = self
                     .device
                     .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("bimax obj uniform"),
+                        label: Some("jawshift obj uniform"),
                         contents: bytemuck::bytes_of(&obj),
                         usage: wgpu::BufferUsages::UNIFORM,
                     });
                 self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("bimax obj bg"),
+                    label: Some("jawshift obj bg"),
                     layout: &self.object_bgl,
                     entries: &[wgpu::BindGroupEntry {
                         binding: 0,
@@ -654,7 +654,7 @@ impl Renderer {
         let gizmo_tri_buf = (!gizmo_tris.is_empty()).then(|| {
             self.device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("bimax gizmo tris"),
+                    label: Some("jawshift gizmo tris"),
                     contents: bytemuck::cast_slice(gizmo_tris),
                     usage: wgpu::BufferUsages::VERTEX,
                 })
@@ -662,7 +662,7 @@ impl Renderer {
         let gizmo_line_buf = (!gizmo_lines.is_empty()).then(|| {
             self.device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("bimax gizmo lines"),
+                    label: Some("jawshift gizmo lines"),
                     contents: bytemuck::cast_slice(gizmo_lines),
                     usage: wgpu::BufferUsages::VERTEX,
                 })
@@ -674,7 +674,7 @@ impl Renderer {
 
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("bimax 3d pass"),
+                label: Some("jawshift 3d pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &color_view,
                     depth_slice: None,
@@ -751,7 +751,7 @@ impl Renderer {
         let height = texture.height();
         let bytes_per_row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bimax readback"),
+            label: Some("jawshift readback"),
             size: u64::from(bytes_per_row) * u64::from(height),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
@@ -777,14 +777,14 @@ impl Renderer {
         });
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| BimaxError::render(format!("GPU poll failed: {e}")))?;
+            .map_err(|e| JawShiftError::render(format!("GPU poll failed: {e}")))?;
         rx.recv()
-            .map_err(|_| BimaxError::render("GPU readback channel closed."))?
-            .map_err(|e| BimaxError::render(format!("GPU buffer map failed: {e}")))?;
+            .map_err(|_| JawShiftError::render("GPU readback channel closed."))?
+            .map_err(|e| JawShiftError::render(format!("GPU buffer map failed: {e}")))?;
 
         let data = slice
             .get_mapped_range()
-            .map_err(|e| BimaxError::render(format!("GPU buffer map range failed: {e}")))?;
+            .map_err(|e| JawShiftError::render(format!("GPU buffer map range failed: {e}")))?;
         let row_bytes = (width * 4) as usize;
         let mut pixels = Vec::with_capacity(row_bytes * height as usize);
         for row in data.chunks(bytes_per_row as usize).take(height as usize) {
@@ -793,7 +793,7 @@ impl Renderer {
         drop(data);
         buffer.unmap();
         RgbaImage::from_raw(width, height, pixels)
-            .ok_or_else(|| BimaxError::render("Could not assemble rendered RGBA image."))
+            .ok_or_else(|| JawShiftError::render("Could not assemble rendered RGBA image."))
     }
 
     pub fn device(&self) -> &wgpu::Device {

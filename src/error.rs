@@ -13,7 +13,7 @@ pub const MEMORY_BUDGET: u64 = 16 * 1024 * 1024 * 1024;
 pub const MAX_VOXELS: usize = i32::MAX as usize;
 
 #[derive(Debug, Error)]
-pub enum BimaxError {
+pub enum JawShiftError {
     #[error("{0}")]
     Validation(String),
     #[error("{0}")]
@@ -34,9 +34,9 @@ pub enum BimaxError {
     Pdf(String),
 }
 
-pub type Result<T> = std::result::Result<T, BimaxError>;
+pub type Result<T> = std::result::Result<T, JawShiftError>;
 
-impl BimaxError {
+impl JawShiftError {
     pub fn validation(message: impl Into<String>) -> Self {
         Self::Validation(message.into())
     }
@@ -61,7 +61,7 @@ impl BimaxError {
 /// Validates 3D dimensions and returns their checked total voxel count.
 pub fn checked_voxel_count(shape: [usize; 3]) -> Result<usize> {
     if shape.contains(&0) {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Project volume dimensions must be positive.",
         ));
     }
@@ -69,10 +69,10 @@ pub fn checked_voxel_count(shape: [usize; 3]) -> Result<usize> {
         .checked_mul(shape[1])
         .and_then(|v| v.checked_mul(shape[2]))
         .ok_or_else(|| {
-            BimaxError::validation("Project volume dimensions are invalid or too large.")
+            JawShiftError::validation("Project volume dimensions are invalid or too large.")
         })?;
     if count > MAX_VOXELS {
-        return Err(BimaxError::validation(
+        return Err(JawShiftError::validation(
             "Project volume dimensions are invalid or too large.",
         ));
     }
@@ -98,7 +98,7 @@ impl CancellationToken {
 
     pub fn check(&self) -> Result<()> {
         if self.is_cancelled() {
-            Err(BimaxError::Cancelled)
+            Err(JawShiftError::Cancelled)
         } else {
             Ok(())
         }
